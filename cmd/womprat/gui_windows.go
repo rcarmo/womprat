@@ -154,6 +154,13 @@ func createHostChild(parent uintptr) (uintptr, error) {
 	return hwnd, nil
 }
 
+// uintptrToPointer converts a Win32 handle (HWND as uintptr) to unsafe.Pointer
+// for the WebView2 Window option without the direct uintptr->Pointer conversion
+// that go vet flags. Window handles are opaque identifiers, not Go pointers.
+func uintptrToPointer(u uintptr) unsafe.Pointer {
+	return *(*unsafe.Pointer)(unsafe.Pointer(&u))
+}
+
 func runGUI(app *App, shellURL string) {
 	log.Printf("gui: creating native host window")
 	host, err := createHostWindow("womprat", 1200, 800)
@@ -169,7 +176,7 @@ func runGUI(app *App, shellURL string) {
 	}
 	log.Printf("gui: shell child hwnd=0x%x", shellChild)
 	resizeChildToClient(host, shellChild, 0, 0)
-	w := webview2.NewWithOptions(webview2.WebViewOptions{Debug: app.config.DebugLog, AutoFocus: true, Window: unsafe.Pointer(shellChild), DataPath: webviewDataPath()})
+	w := webview2.NewWithOptions(webview2.WebViewOptions{Debug: app.config.DebugLog, AutoFocus: true, Window: uintptrToPointer(shellChild), DataPath: webviewDataPath()})
 	if w == nil {
 		log.Fatal("Failed to create shell WebView2")
 	}

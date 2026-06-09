@@ -52,8 +52,8 @@ func TestPeersExposeExitNodeOption(t *testing.T) {
 }
 
 func TestNativeHostResizesEmbeddedShellWebView(t *testing.T) {
-	wrapperCommon := readFileForRegression(t, "internal/go-webview2/common.go")
-	wrapperImpl := readFileForRegression(t, "internal/go-webview2/webview.go")
+	wrapperCommon := readFileForRegression(t, "../../internal/go-webview2/common.go")
+	wrapperImpl := readFileForRegression(t, "../../internal/go-webview2/webview.go")
 	host := readFileForRegression(t, "native_content_windows.go")
 	for _, tc := range []struct{ name, content, want string }{
 		{"wrapper interface", wrapperCommon, "Resize()"},
