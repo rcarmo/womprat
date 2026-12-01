@@ -17,6 +17,38 @@ Rui's explicit rule: **profile and tune during pre-release tests; remove profili
 
 Canonical project name: `womprat`.
 
+## Git identity and publication
+
+All new commits must use **Rui Carmo <392683+rcarmo@users.noreply.github.com>**
+for both author and committer. Set local and global `user.name`/`user.email`
+before committing; check `git var GIT_AUTHOR_IDENT` and
+`git var GIT_COMMITTER_IDENT` for environment overrides, then verify the stored
+commit identities before pushing. Never use a personal email address or rewrite
+published commits just to change attribution. Never rebase; use merge or
+`git pull --no-rebase`.
+
+Publish only with Rui's authorisation. In the Piclaw workspace, use the shared
+`/workspace/Makefile` GitHub push/tag targets with an explicit literal
+`$GITHUB_PICLAW_BOT` reference for command-scoped keychain injection. Do not
+print credentials or put them in remote URLs. CI must remain independent of
+that host-only helper. Existing release tags/assets require explicit,
+release-specific approval to replace; disclose old/new refs and changed hashes.
+
+## Recurring workflow
+
+Read [docs/development-workflow.md](docs/development-workflow.md) for native UI
+changes and releases. Reuse the Go tab manager; test focus and shifted/keypad
+shortcuts in the actual native view, process restarts rather than view-only
+recreation, and startup hydration against live open/select/close actions.
+Terminal Ctrl-only chords belong to the remote shell; application zoom uses
+Ctrl+Shift. Native ABI changes need tests on Windows AMD64 and ARM64;
+cross-compilation or Wine alone is insufficient. Verify public release
+checksums and embedded version/commit after every authorised publication.
+
+Keep reusable procedures in that runbook and short mandatory rules here;
+protocol detail belongs in docs/usage.md, dated results in verification reports.
+Do not create a parallel skill for repository-specific commands.
+
 Project Go toolchain: **1.27.3**, selected by scripts/paths.sh and all three go.mod files; CI uses the same version. Tailscale **1.104.1** uses its own tested gVisor revision `v0.0.0-20260915211658-a6f909f08a72`: latest gVisor `v0.0.0-20261020074958-d5b092c05305` fails standard Go package discovery (`stack` / `bridge_test` conflict). Do not replace this compatibility pin without rechecking builds. DNS uses read-only LocalAPI current-netmap and tsnet's UseNetstackForIP route verifier; direct bound netstack dialing must never fall back to host networking.
 
 Certificate exceptions require a native certificate event, matching URL/leaf certificate and one-use tab-bound consent token. WebView2 ALWAYS_ALLOW caches host/certificate for the shared browser session; this is disclosed in the banner. Never add global ignore-certificate flags or bypass revoked/client-certificate errors.
@@ -84,9 +116,10 @@ requires a user-approved exception or separately managed display.
 ## Linux AppImage CI/CD
 
 `make linux-release-check` and `make linux-appimage` orchestrate the Linux release
-contract in `docs/linux-appimage-ci.md`. Browser-host, packaging and Fedora
-acceptance hooks are now implemented, but Linux release acceptance is not yet
-complete. Do not bypass failed functional, packaged-network, profiling or
+contract in `docs/linux-appimage-ci.md`. Linux v0.4.6 was published after
+Fedora/Atomic package/native checks and profile review; see
+`docs/releases/v0.4.6-verification.md`. Live authenticated Linux tailnet and
+exit-node recovery validation is a separate, uncompleted check. Do not bypass failed functional, packaged-network, profiling or
 normal-user sandbox checks with headless tests, skipped assertions or sandbox/
 network bypasses.
 
@@ -104,4 +137,5 @@ analysis artifacts, never release assets; analyse and dispose after use. Cleanup
 must not remove active jobs or intentional release assets.
 
 Preserve persisted exit-node routing and tailnet-only DNS. Synthetic tests and
-Wine do not establish native Windows ARM64 acceptance. Never overwrite a release.
+Wine do not establish native Windows ARM64 acceptance. Never overwrite a release
+without Rui's explicit, release-specific approval.

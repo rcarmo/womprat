@@ -140,6 +140,7 @@ Outputs go to `<project-temp-root>/build/dist`. `make paths` prints the location
 
 Further development and test references:
 
+* [Development and release workflow][workflow]: native UI checks, commit identity, package verification and profile disposal.
 * [UX tests][ux-tests]: `make test-race`, `make ux-test`, scripted browsers and real remote services. Debug direct-dial tests do not validate live tailnet routing.
 * [Linux packaging and release checks][linux-ci]: Fedora/Atomic layouts, sandbox, restart tests and profiling boundaries. Windows COM tests run on a Windows runner; Windows release jobs are independent of Linux acceptance.
 * [Linux validation record][linux-report] and [release notes][release-notes]: measured results, known validation gaps and release-specific changes.
@@ -153,6 +154,7 @@ Further development and test references:
 [dns]: docs/dns-exit-node.md
 [usage]: docs/usage.md
 [agents]: AGENTS.md
+[workflow]: docs/development-workflow.md
 [ux-tests]: tests/ux/README.md
 [linux-ci]: docs/linux-appimage-ci.md
 [linux-report]: docs/linux-acceptance-2026-11-01.md
