@@ -1,3 +1,5 @@
+//go:build windows
+
 package edge
 
 import (
@@ -38,12 +40,12 @@ func getCookiesQueryInterface(this *ICoreWebView2GetCookiesCompletedHandler, ref
 	if object == 0 {
 		return 0x80004003
 	} // E_POINTER
-	out := (*uintptr)(unsafe.Pointer(object))
+	out := (*uintptr)(comPointer(object))
 	*out = 0
 	if refiid == 0 {
 		return 0x80004003
 	}
-	iid := (*GUID)(unsafe.Pointer(refiid))
+	iid := (*GUID)(comPointer(refiid))
 	if *iid != *cookieHandlerIUnknownIID && *iid != *cookieHandlerIID {
 		return 0x80004002 // E_NOINTERFACE
 	}

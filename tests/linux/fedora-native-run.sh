@@ -46,10 +46,27 @@ if ! xdotool search --name Womprat >/dev/null || ! grep -q '^WOMPRAT_GUI_READY=1
  # No debug or sandbox bypass; retain only the diagnostic backtrace for analysis.
  root="$WOMPRAT_RUN_DIR/extracted/squashfs-root"
  printf 'Capturing packaged native backtrace\n' >&2
+ kill "$pid" 2>/dev/null||true
+ timeout 10 tail --pid="$pid" -f /dev/null 2>/dev/null||true
+ kill -KILL "$pid" 2>/dev/null||true
+ wait "$pid" 2>/dev/null||true
  # Keep host gdb/dbus tools on host libraries. Inject bundle environment into
  # the inferior only, so debugger dependencies cannot mask the target crash.
  opt_root=$(readlink -f -- /opt)
- timeout 45 dbus-run-session -- /usr/bin/bwrap --bind / / --dev-bind /dev /dev --tmpfs "$opt_root" --ro-bind "$root" "$opt_root/womprat" --ro-bind "$root/usr/bin/xdg-dbus-proxy" /usr/bin/xdg-dbus-proxy --chdir /opt/womprat gdb -q -batch -ex 'set environment LD_LIBRARY_PATH /opt/womprat/usr/lib' -ex 'set environment GSETTINGS_SCHEMA_DIR /opt/womprat/usr/share/glib-2.0/schemas' -ex 'set environment GDK_BACKEND x11' -ex 'set environment LIBGL_ALWAYS_SOFTWARE 1' -ex 'set environment WEBKIT_DISABLE_DMABUF_RENDERER 1' -ex 'handle SIGUSR1 nostop noprint pass' -ex 'handle SIGUSR2 nostop noprint pass' -ex run -ex 'bt 30' -ex 'info sharedlibrary' --args /opt/womprat/usr/bin/womprat > "$WOMPRAT_RUN_DIR/native-crash.txt" 2>&1 || true
+ bwrap_args=(--bind / / --dev-bind /dev /dev --tmpfs "$opt_root" --ro-bind "$root" "$opt_root/womprat")
+ if [[ -f "$root/etc/ca-bundle.crt" ]];then
+   host_ca=''
+   if [[ -n ${SSL_CERT_FILE:-} ]] && [[ -f "$SSL_CERT_FILE" && -r "$SSL_CERT_FILE" ]];then
+     host_ca=$SSL_CERT_FILE
+   else
+     for candidate in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/ca-bundle.pem /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.crt;do
+       [[ -f "$candidate" && -r "$candidate" ]] && { host_ca=$candidate;break; }
+     done
+   fi
+   if [[ -n $host_ca ]];then bwrap_args+=(--ro-bind "$host_ca" "$opt_root/womprat/etc/ca-bundle.crt");fi
+ fi
+ bwrap_args+=(--ro-bind "$root/usr/bin/xdg-dbus-proxy" /usr/bin/xdg-dbus-proxy --chdir /opt/womprat gdb)
+ timeout 45 dbus-run-session -- /usr/bin/bwrap "${bwrap_args[@]}" -q -batch -ex 'set environment LD_LIBRARY_PATH /opt/womprat/usr/lib' -ex 'set environment GSETTINGS_SCHEMA_DIR /opt/womprat/usr/share/glib-2.0/schemas' -ex 'set environment GIO_MODULE_DIR /opt/womprat/usr/lib/gio/modules' -ex 'set environment GDK_BACKEND x11' -ex 'set environment LIBGL_ALWAYS_SOFTWARE 1' -ex 'set environment WEBKIT_DISABLE_DMABUF_RENDERER 1' -ex 'handle SIGUSR1 nostop noprint pass' -ex 'handle SIGUSR2 nostop noprint pass' -ex run -ex 'bt 30' -ex 'info sharedlibrary' --args /opt/womprat/usr/bin/womprat > "$WOMPRAT_RUN_DIR/native-crash.txt" 2>&1 || true
  mkdir -p "$profiles/diagnostic"
  cp "$WOMPRAT_RUN_DIR/native-crash.txt" "$profiles/diagnostic/"
  head -100 "$WOMPRAT_RUN_DIR/native-crash.txt" >&2

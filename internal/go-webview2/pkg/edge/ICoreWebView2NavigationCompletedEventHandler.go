@@ -1,4 +1,8 @@
+//go:build windows
+
 package edge
+
+import "unsafe"
 
 type _ICoreWebView2NavigationCompletedEventHandlerVtbl struct {
 	_IUnknownVtbl
@@ -10,8 +14,10 @@ type ICoreWebView2NavigationCompletedEventHandler struct {
 	impl _ICoreWebView2NavigationCompletedEventHandlerImpl
 }
 
+var handlerNavigationCompletedIID = NewGUID("{d33a35bf-1c49-4f98-93ab-006e0533fe1c}")
+
 func _ICoreWebView2NavigationCompletedEventHandlerIUnknownQueryInterface(this *ICoreWebView2NavigationCompletedEventHandler, refiid, object uintptr) uintptr {
-	return this.impl.QueryInterface(refiid, object)
+	return callbackQueryInterface(uintptr(unsafe.Pointer(this)), refiid, object, handlerNavigationCompletedIID, this.impl.AddRef)
 }
 
 func _ICoreWebView2NavigationCompletedEventHandlerIUnknownAddRef(this *ICoreWebView2NavigationCompletedEventHandler) uintptr {

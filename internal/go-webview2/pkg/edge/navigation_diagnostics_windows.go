@@ -123,7 +123,7 @@ func (e *Chromium) EnableNavigationDiagnostics(started func(string), failed func
 				_IUnknownVtbl
 				GetURI ComProc
 			}
-		})(unsafe.Pointer(raw))
+		})(comPointer(raw))
 		clear(requests) // discard failures from a superseded navigation/retry
 		uri, err := comString(args.vtbl.GetURI, raw)
 		if err != nil {
@@ -141,7 +141,7 @@ func (e *Chromium) EnableNavigationDiagnostics(started func(string), failed func
 		return nil, fmt.Errorf("NavigationStarting registration: HRESULT 0x%08X", uint32(r))
 	}
 	remove = append(remove, func() {
-		e.webview.vtbl.RemoveNavigationStarting.Call(uintptr(unsafe.Pointer(e.webview)), uintptr(startToken.Value))
+		callRemoveEventToken(e.webview.vtbl.RemoveNavigationStarting, uintptr(unsafe.Pointer(e.webview)), startToken)
 	})
 	listen := func(event string, consume func(string)) error {
 		name, _ := windows.UTF16PtrFromString(event)
@@ -155,7 +155,7 @@ func (e *Chromium) EnableNavigationDiagnostics(started func(string), failed func
 			if closed {
 				return
 			}
-			args := (*devToolsEventArgs)(unsafe.Pointer(raw))
+			args := (*devToolsEventArgs)(comPointer(raw))
 			text, err := comString(args.vtbl.GetJSON, raw)
 			if err != nil {
 				reportProblem(fmt.Errorf("%s payload: %w", event, err))
@@ -171,7 +171,7 @@ func (e *Chromium) EnableNavigationDiagnostics(started func(string), failed func
 			return fmt.Errorf("%s event registration: HRESULT 0x%08X", event, uint32(r))
 		}
 		remove = append(remove, func() {
-			receiver.vtbl.RemoveEvent.Call(uintptr(unsafe.Pointer(receiver)), uintptr(token.Value))
+			callRemoveEventToken(receiver.vtbl.RemoveEvent, uintptr(unsafe.Pointer(receiver)), token)
 			receiver.vtbl.Release.Call(uintptr(unsafe.Pointer(receiver)))
 		})
 		return nil

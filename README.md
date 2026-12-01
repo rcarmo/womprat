@@ -28,19 +28,19 @@ The executable can be copied between machines. Its encrypted settings and creden
 
 ### Linux
 
-On Fedora, install the sandbox helpers, then verify and run the AppImage as your normal desktop user. For v0.4.6:
+On Fedora, install the sandbox helpers, then verify and run the AppImage as your normal desktop user. For v0.5.0:
 
 ```bash
 sudo dnf install bubblewrap xdg-dbus-proxy
 sha256sum --check LINUX-SHA256SUMS.txt
-chmod +x Womprat-0.4.6-x86_64.AppImage
-./Womprat-0.4.6-x86_64.AppImage
+chmod +x Womprat-0.5.0-x86_64.AppImage
+./Womprat-0.5.0-x86_64.AppImage
 ```
 
 If FUSE is unavailable:
 
 ```bash
-APPIMAGE_EXTRACT_AND_RUN=1 ./Womprat-0.4.6-x86_64.AppImage
+APPIMAGE_EXTRACT_AND_RUN=1 ./Womprat-0.5.0-x86_64.AppImage
 ```
 
 GTK, WebKit and their helpers are bundled; graphics drivers and their C++ runtime come from the host. The WebKit sandbox stays enabled, including on Fedora Atomic layouts where `/opt` is a symlink. A host that forbids user namespaces cannot run this build.
@@ -72,7 +72,7 @@ Words and phrases search DuckDuckGo by default; Bing and Google are also availab
 
 History completion stores up to 100 submitted addresses and searches in encrypted settings. Use Up/Down and Enter, click a suggestion, or press Escape to dismiss the list. Home's Recent cards come from saved session tabs, not a complete browsing history. Removing a card from Recent does not close its tab or change session restore.
 
-Managed downloads use the tailnet connection and save to your `Downloads` directory without overwriting existing files. They run one at a time and remove incomplete files. A download started from a native browser tab can use its same-origin cookies, including HttpOnly cookies; cross-origin and direct API downloads start without browser cookies. Popup POST bodies and opener-window relationships are not preserved when a popup becomes a new tab.
+Managed downloads use the tailnet connection and save to your `Downloads` directory without overwriting existing files. They run one at a time and stop before following a tenth redirect (up to 9 redirect hops and 10 total requests). Shutdown cancels an active download and waits up to two seconds for partial-file cleanup; removal errors are logged. A download started from a native browser tab can use its same-origin cookies, including HttpOnly cookies; cross-origin and direct API downloads start without browser cookies. Popup POST bodies and opener-window relationships are not preserved when a popup becomes a new tab.
 
 | Shortcut | Action |
 | --- | --- |
@@ -99,11 +99,11 @@ Service traffic fails closed: if the embedded Tailscale route is unavailable, Wo
 | SSH and managed downloads | Go client -> tsnet |
 | VNC and RDP | Local WebSocket bridge -> tsnet |
 
-The shell, APIs and proxies listen on loopback. APIs require a per-process session token; the HTTP server rejects foreign `Host` headers. The SOCKS and Linux content proxies do not authenticate individual local programs. Other software on the machine can explicitly use those proxies while Womprat is connected -- application-scoped routing is not isolation from local processes.
+The shell, APIs and proxies listen on loopback. SOCKS5 startup is fail-closed on `127.0.0.1:1080`, so Womprat exits rather than using an occupied listener; while the master password is locked, SOCKS5 CONNECT requests are blocked. APIs require a per-process session token, the HTTP server rejects foreign `Host` headers and uses a 10-second timeout for local HTTP request headers. SSH, VNC and RDP WebSocket upgrades verify the loopback `Origin` host and port when an `Origin` header is present. The SOCKS and Linux content proxies do not authenticate individual local programs. Other software on the machine can explicitly use those proxies while Womprat is connected -- application-scoped routing is not isolation from local processes.
 
 SSH host keys use trust on first use: Womprat pins the first key and rejects later mismatches. **RDP server certificates are not verified.** TLS encrypts an RDP connection when negotiated but does not authenticate its server; use trusted targets and verify them independently. VNC supports unauthenticated RFB and classic VNC password authentication, not every RFB security extension. RDP H.264 graphics are not implemented.
 
-For eligible untrusted, expired or hostname-mismatched HTTPS certificates, **Proceed anyway** approves that host/certificate for the shared browser session, including other tabs. Restart Womprat to clear approval; a changed certificate needs fresh consent. Generic navigation errors, revoked certificates and client-certificate errors cannot use this exception.
+For eligible untrusted, expired or hostname-mismatched HTTPS certificates, **Proceed anyway** approves that host/certificate for the shared browser session, including other tabs. Restart Womprat to clear approval; a changed certificate needs fresh consent. Generic navigation errors, revoked certificates and client-certificate errors cannot use this exception. Browser-tab exceptions do not apply to managed downloads; unknown-authority download failures require the issuing CA in the OS trust store, while installing a CA does not fix expiry or hostname mismatches.
 
 ### Local state
 
@@ -146,7 +146,7 @@ Further development and test references:
 * [Linux validation record][linux-report] and [release notes][release-notes]: measured results, known validation gaps and release-specific changes.
 
 [releases]: https://github.com/rcarmo/womprat/releases/latest
-[release-notes]: docs/releases/v0.4.6.md
+[release-notes]: docs/releases/v0.5.0.md
 [rerelease-notes]: docs/releases/v0.4.5.md
 [webview2]: https://developer.microsoft.com/microsoft-edge/webview2/
 [auth-keys]: https://tailscale.com/kb/1085/auth-keys

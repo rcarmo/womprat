@@ -10,7 +10,6 @@ import "C"
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"image"
 	"image/color"
@@ -19,8 +18,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"runtime/cgo"
-	"unsafe"
 )
 
 func init() { installLinuxGUIAcceptance = installLinuxGUITest }
@@ -68,29 +65,7 @@ func installLinuxGUITest(m *linuxContentManager) {
 		w.WriteHeader(http.StatusOK)
 		m.dispatch(func() { C.womprat_gtk_quit(m.host) })
 	})))
-	mux.Handle("/query", m.app.authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var request struct {
-			Tab    string `json:"tab"`
-			Script string `json:"script"`
-		}
-		if json.NewDecoder(r.Body).Decode(&request) != nil {
-			http.Error(w, "Invalid request", 400)
-			return
-		}
-		result := make(chan string, 1)
-		handle := cgo.NewHandle(result)
-		m.dispatch(func() {
-			id, script := C.CString(request.Tab), C.CString(request.Script)
-			defer C.free(unsafe.Pointer(id))
-			defer C.free(unsafe.Pointer(script))
-			C.womprat_gtk_query(m.host, id, script, C.uintptr_t(handle))
-		})
-		select {
-		case text := <-result:
-			json.NewEncoder(w).Encode(map[string]string{"result": text})
-		case <-r.Context().Done():
-		}
-	})))
+	mux.Handle("/query", m.app.authMiddleware(http.HandlerFunc(m.queryHandler)))
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		panic(err)

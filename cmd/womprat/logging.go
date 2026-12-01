@@ -158,7 +158,7 @@ func (a *App) logStartupBannerSafe() {
 func logStartupBanner(app *App) {
 	log.Printf("config dir: %s", configDir())
 	log.Printf("webview data: %s", webviewDataPath())
-	log.Printf("socks: %s", socksAddr)
+	log.Printf("socks: %s", getSOCKSAddr())
 	log.Printf("local API: http://127.0.0.1:%d", app.serverPort)
 	log.Printf("started at %s", time.Now().Format(time.RFC3339))
 }

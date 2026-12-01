@@ -1,10 +1,8 @@
+//go:build windows
+
 package edge
 
-import (
-	"unsafe"
-
-	"golang.org/x/sys/windows"
-)
+import "unsafe"
 
 type _ICoreWebView2Controller2Vtbl struct {
 	_IUnknownVtbl
@@ -45,30 +43,28 @@ func (i *ICoreWebView2Controller2) AddRef() uintptr {
 }
 
 func (i *ICoreWebView2Controller2) GetDefaultBackgroundColor() (*COREWEBVIEW2_COLOR, error) {
-	var err error
-	var backgroundColor *COREWEBVIEW2_COLOR
-	_, _, err = i.vtbl.GetDefaultBackgroundColor.Call(
+	var backgroundColor COREWEBVIEW2_COLOR
+	hr, _, _ := i.vtbl.GetDefaultBackgroundColor.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(unsafe.Pointer(&backgroundColor)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return nil, err
+	if hresultFailed(hr) {
+		return nil, hresultError("GetDefaultBackgroundColor", hr)
 	}
-	return backgroundColor, nil
+	return &backgroundColor, nil
 }
 
 func (i *ICoreWebView2Controller2) PutDefaultBackgroundColor(backgroundColor COREWEBVIEW2_COLOR) error {
-	var err error
 
 	// Cast to a uint32 as that's what the call is expecting
 	col := *(*uint32)(unsafe.Pointer(&backgroundColor))
 
-	_, _, err = i.vtbl.PutDefaultBackgroundColor.Call(
+	hr, _, _ := i.vtbl.PutDefaultBackgroundColor.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(col),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return err
+	if hresultFailed(hr) {
+		return hresultError("PutDefaultBackgroundColor", hr)
 	}
 	return nil
 }

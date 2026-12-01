@@ -19,7 +19,7 @@ func init() {
 	runtime.LockOSThread()
 
 	r, _, _ := w32.Ole32CoInitializeEx.Call(0, 2)
-	if int(r) < 0 {
+	if hresultFailed(r) {
 		log.Printf("Warning: CoInitializeEx call failed: E=%08x", r)
 	}
 }
@@ -69,6 +69,26 @@ type _IUnknownImpl interface {
 	QueryInterface(refiid, object uintptr) uintptr
 	AddRef() uintptr
 	Release() uintptr
+}
+
+var iidIUnknown = NewGUID("{00000000-0000-0000-C000-000000000046}")
+
+func callbackQueryInterface(this, refiid, object uintptr, handlerIID *GUID, addRef func() uintptr) uintptr {
+	if object == 0 {
+		return 0x80004003 // E_POINTER
+	}
+	out := (*uintptr)(comPointer(object))
+	*out = 0
+	if refiid == 0 {
+		return 0x80004003 // E_POINTER
+	}
+	iid := (*GUID)(comPointer(refiid))
+	if *iid != *iidIUnknown && (handlerIID == nil || *iid != *handlerIID) {
+		return 0x80004002 // E_NOINTERFACE
+	}
+	addRef()
+	*out = this
+	return 0
 }
 
 // ICoreWebView2
@@ -140,14 +160,13 @@ type ICoreWebView2 struct {
 }
 
 func (i *ICoreWebView2) GetSettings() (*ICoreWebViewSettings, error) {
-	var err error
 	var settings *ICoreWebViewSettings
-	_, _, err = i.vtbl.GetSettings.Call(
+	hr, _, _ := i.vtbl.GetSettings.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(unsafe.Pointer(&settings)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return nil, err
+	if hresultFailed(hr) || settings == nil {
+		return nil, hresultError("GetSettings", hr)
 	}
 	return settings, nil
 }
@@ -168,8 +187,8 @@ type ICoreWebView2Environment struct {
 }
 
 func (e *ICoreWebView2Environment) CreateWebResourceResponse(content []byte, statusCode int, reasonPhrase string, headers string) (*ICoreWebView2WebResourceResponse, error) {
-	var err error
 	var stream uintptr
+	var err error
 
 	if len(content) > 0 {
 		// Create stream for response
@@ -190,7 +209,7 @@ func (e *ICoreWebView2Environment) CreateWebResourceResponse(content []byte, sta
 		return nil, err
 	}
 	var response *ICoreWebView2WebResourceResponse
-	_, _, err = e.vtbl.CreateWebResourceResponse.Call(
+	hr, _, _ := e.vtbl.CreateWebResourceResponse.Call(
 		uintptr(unsafe.Pointer(e)),
 		stream,
 		uintptr(statusCode),
@@ -198,8 +217,8 @@ func (e *ICoreWebView2Environment) CreateWebResourceResponse(content []byte, sta
 		uintptr(unsafe.Pointer(_headers)),
 		uintptr(unsafe.Pointer(&response)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return nil, err
+	if hresultFailed(hr) || response == nil {
+		return nil, hresultError("CreateWebResourceResponse", hr)
 	}
 	return response, nil
 
@@ -251,8 +270,10 @@ type iCoreWebView2CreateCoreWebView2EnvironmentCompletedHandler struct {
 	impl iCoreWebView2CreateCoreWebView2EnvironmentCompletedHandlerImpl
 }
 
+var handlerEnvironmentCompletedIID = NewGUID("{4e8a3389-c9d8-4bd2-b6b5-124fee6cc14d}")
+
 func _ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandlerIUnknownQueryInterface(this *iCoreWebView2CreateCoreWebView2EnvironmentCompletedHandler, refiid, object uintptr) uintptr {
-	return this.impl.QueryInterface(refiid, object)
+	return callbackQueryInterface(uintptr(unsafe.Pointer(this)), refiid, object, handlerEnvironmentCompletedIID, this.impl.AddRef)
 }
 
 func _ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandlerIUnknownAddRef(this *iCoreWebView2CreateCoreWebView2EnvironmentCompletedHandler) uintptr {
@@ -300,8 +321,10 @@ type iCoreWebView2WebMessageReceivedEventHandler struct {
 	impl iCoreWebView2WebMessageReceivedEventHandlerImpl
 }
 
+var handlerWebMessageIID = NewGUID("{57213f19-00e6-49fa-8e07-898ea01ecbd2}")
+
 func _ICoreWebView2WebMessageReceivedEventHandlerIUnknownQueryInterface(this *iCoreWebView2WebMessageReceivedEventHandler, refiid, object uintptr) uintptr {
-	return this.impl.QueryInterface(refiid, object)
+	return callbackQueryInterface(uintptr(unsafe.Pointer(this)), refiid, object, handlerWebMessageIID, this.impl.AddRef)
 }
 
 func _ICoreWebView2WebMessageReceivedEventHandlerIUnknownAddRef(this *iCoreWebView2WebMessageReceivedEventHandler) uintptr {
@@ -349,8 +372,10 @@ type iCoreWebView2PermissionRequestedEventHandler struct {
 	impl iCoreWebView2PermissionRequestedEventHandlerImpl
 }
 
+var handlerPermissionIID = NewGUID("{15e1c6a3-c72a-4df3-91d7-d097fbec6bfd}")
+
 func _ICoreWebView2PermissionRequestedEventHandlerIUnknownQueryInterface(this *iCoreWebView2PermissionRequestedEventHandler, refiid, object uintptr) uintptr {
-	return this.impl.QueryInterface(refiid, object)
+	return callbackQueryInterface(uintptr(unsafe.Pointer(this)), refiid, object, handlerPermissionIID, this.impl.AddRef)
 }
 
 func _ICoreWebView2PermissionRequestedEventHandlerIUnknownAddRef(this *iCoreWebView2PermissionRequestedEventHandler) uintptr {
@@ -382,19 +407,19 @@ func newICoreWebView2PermissionRequestedEventHandler(impl iCoreWebView2Permissio
 }
 
 func (i *ICoreWebView2) AddWebResourceRequestedFilter(uri string, resourceContext COREWEBVIEW2_WEB_RESOURCE_CONTEXT) error {
-	var err error
+
 	// Convert string 'uri' to *uint16
 	_uri, err := windows.UTF16PtrFromString(uri)
 	if err != nil {
 		return err
 	}
-	_, _, err = i.vtbl.AddWebResourceRequestedFilter.Call(
+	hr, _, _ := i.vtbl.AddWebResourceRequestedFilter.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(unsafe.Pointer(_uri)),
 		uintptr(resourceContext),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return err
+	if hresultFailed(hr) {
+		return hresultError("AddWebResourceRequestedFilter", hr)
 	}
 	return nil
 }

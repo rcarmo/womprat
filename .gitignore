@@ -1,6 +1,10 @@
 # Build outputs
 /rsrc_windows_*.syso
 cmd/womprat/rsrc_windows_*.syso
+/womprat
+/womprat-linux*
+/womprat-darwin*
+/*.AppImage
 /womprat.exe
 /womprat-*.exe
 /*.exe

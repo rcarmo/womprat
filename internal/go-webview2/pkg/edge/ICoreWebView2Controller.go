@@ -1,10 +1,11 @@
+//go:build windows
+
 package edge
 
 import (
 	"unsafe"
 
 	"github.com/jchv/go-webview2/internal/w32"
-	"golang.org/x/sys/windows"
 )
 
 type _ICoreWebView2ControllerVtbl struct {
@@ -44,89 +45,82 @@ func (i *ICoreWebView2Controller) AddRef() uintptr {
 }
 
 func (i *ICoreWebView2Controller) GetBounds() (*w32.Rect, error) {
-	var err error
+
 	var bounds w32.Rect
-	_, _, err = i.vtbl.GetBounds.Call(
+	hr, _, _ := i.vtbl.GetBounds.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(unsafe.Pointer(&bounds)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return nil, err
+	if hresultFailed(hr) {
+		return nil, hresultError("GetBounds", hr)
 	}
 	return &bounds, nil
 }
 
 func (i *ICoreWebView2Controller) PutBounds(bounds w32.Rect) error {
-	var err error
-
-	_, _, err = i.vtbl.PutBounds.Call(
-		uintptr(unsafe.Pointer(i)),
-		uintptr(unsafe.Pointer(&bounds)),
-	)
-	if err != windows.ERROR_SUCCESS {
-		return err
+	hr := callPutBounds(i, bounds)
+	if hresultFailed(hr) {
+		return hresultError("PutBounds", hr)
 	}
 	return nil
 }
 
 func (i *ICoreWebView2Controller) AddAcceleratorKeyPressed(eventHandler *ICoreWebView2AcceleratorKeyPressedEventHandler, token *_EventRegistrationToken) error {
-	var err error
-	_, _, err = i.vtbl.AddAcceleratorKeyPressed.Call(
+	hr, _, _ := i.vtbl.AddAcceleratorKeyPressed.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(unsafe.Pointer(eventHandler)),
-		uintptr(unsafe.Pointer(&token)),
+		uintptr(unsafe.Pointer(token)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return err
+	if hresultFailed(hr) {
+		return hresultError("AddAcceleratorKeyPressed", hr)
 	}
 	return nil
 }
 
 func (i *ICoreWebView2Controller) PutIsVisible(isVisible bool) error {
-	var err error
 
-	_, _, err = i.vtbl.PutIsVisible.Call(
+	hr, _, _ := i.vtbl.PutIsVisible.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(boolToInt(isVisible)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return err
+	if hresultFailed(hr) {
+		return hresultError("PutIsVisible", hr)
 	}
 	return nil
 }
 
 func (i *ICoreWebView2Controller) GetICoreWebView2Controller2() *ICoreWebView2Controller2 {
-
+	if i == nil || i.vtbl == nil {
+		return nil
+	}
 	var result *ICoreWebView2Controller2
-
-	iidICoreWebView2Controller2 := NewGUID("{c979903e-d4ca-4228-92eb-47ee3fa96eab}")
-	_, _, _ = i.vtbl.QueryInterface.Call(
+	iid := NewGUID("{c979903e-d4ca-4228-92eb-47ee3fa96eab}")
+	hr, _, _ := i.vtbl.QueryInterface.Call(
 		uintptr(unsafe.Pointer(i)),
-		uintptr(unsafe.Pointer(iidICoreWebView2Controller2)),
+		uintptr(unsafe.Pointer(iid)),
 		uintptr(unsafe.Pointer(&result)))
-
-	return result
+	return queryInterfaceResult(hr, &result)
 }
 
 func (i *ICoreWebView2Controller) NotifyParentWindowPositionChanged() error {
-	var err error
-	_, _, err = i.vtbl.NotifyParentWindowPositionChanged.Call(
+
+	hr, _, _ := i.vtbl.NotifyParentWindowPositionChanged.Call(
 		uintptr(unsafe.Pointer(i)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return err
+	if hresultFailed(hr) {
+		return hresultError("NotifyParentWindowPositionChanged", hr)
 	}
 	return nil
 }
 
 func (i *ICoreWebView2Controller) MoveFocus(reason uintptr) error {
-	var err error
-	_, _, err = i.vtbl.MoveFocus.Call(
+
+	hr, _, _ := i.vtbl.MoveFocus.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(reason),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return err
+	if hresultFailed(hr) {
+		return hresultError("MoveFocus", hr)
 	}
 	return nil
 }

@@ -122,15 +122,15 @@ func certificateEventQuery(h *certificateEventHandler, iid, object uintptr) uint
 	if object == 0 {
 		return 0x80004003
 	}
-	*(*uintptr)(unsafe.Pointer(object)) = 0
+	*(*uintptr)(comPointer(object)) = 0
 	if iid == 0 {
 		return 0x80004003
 	}
-	guid := *(*GUID)(unsafe.Pointer(iid))
+	guid := *(*GUID)(comPointer(iid))
 	if guid != h.iid && guid != *NewGUID("{00000000-0000-0000-C000-000000000046}") {
 		return 0x80004002
 	}
-	*(*uintptr)(unsafe.Pointer(object)) = uintptr(unsafe.Pointer(h))
+	*(*uintptr)(comPointer(object)) = uintptr(unsafe.Pointer(h))
 	h.addRef()
 	return 0
 }
@@ -172,7 +172,7 @@ func (e *Chromium) EnableCertificateErrors(starting func(string), decide func(Ce
 		return nil, fmt.Errorf("certificate exceptions need WebView2 _14: 0x%x", r)
 	}
 	certHandler := newCertificateEvent("{969B3A26-D85E-4795-8199-FEF57344DA22}", func(raw uintptr) {
-		a := (*certificateErrorArgs)(unsafe.Pointer(raw))
+		a := (*certificateErrorArgs)(comPointer(raw))
 		result, _, _ := a.vtbl.PutAction.Call(raw, 1) // CANCEL before reading anything
 		if int32(result) < 0 {
 			if decide != nil {
@@ -202,7 +202,7 @@ func (e *Chromium) EnableCertificateErrors(starting func(string), decide func(Ce
 				_IUnknownVtbl
 				GetURI ComProc
 			}
-		})(unsafe.Pointer(raw))
+		})(comPointer(raw))
 		uri, err := comString(args.vtbl.GetURI, raw)
 		if starting != nil {
 			if err != nil {
@@ -223,15 +223,15 @@ func (e *Chromium) EnableCertificateErrors(starting func(string), decide func(Ce
 	r, _, _ = e.webview.vtbl.AddNavigationStarting.Call(uintptr(unsafe.Pointer(e.webview)), uintptr(unsafe.Pointer(startHandler)), uintptr(unsafe.Pointer(&startToken)))
 	startHandler.release()
 	if int32(r) < 0 {
-		view.vtbl.RemoveServerCertificateErrorDetected.Call(uintptr(unsafe.Pointer(view)), uintptr(certToken.Value))
+		callRemoveEventToken(view.vtbl.RemoveServerCertificateErrorDetected, uintptr(unsafe.Pointer(view)), certToken)
 		view.vtbl.Inherited[2].Call(uintptr(unsafe.Pointer(view)))
 		return nil, fmt.Errorf("register navigation handler: 0x%x", r)
 	}
 	var once sync.Once
 	return func() {
 		once.Do(func() {
-			e.webview.vtbl.RemoveNavigationStarting.Call(uintptr(unsafe.Pointer(e.webview)), uintptr(startToken.Value))
-			view.vtbl.RemoveServerCertificateErrorDetected.Call(uintptr(unsafe.Pointer(view)), uintptr(certToken.Value))
+			callRemoveEventToken(e.webview.vtbl.RemoveNavigationStarting, uintptr(unsafe.Pointer(e.webview)), startToken)
+			callRemoveEventToken(view.vtbl.RemoveServerCertificateErrorDetected, uintptr(unsafe.Pointer(view)), certToken)
 			view.vtbl.Inherited[2].Call(uintptr(unsafe.Pointer(view)))
 			runtime.KeepAlive(e)
 		})

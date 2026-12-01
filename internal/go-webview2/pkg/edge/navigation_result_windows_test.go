@@ -5,13 +5,12 @@ package edge
 import (
 	"strings"
 	"testing"
-	"unsafe"
 )
 
 func TestNavigationCompletedRegistrationWritesRealToken(t *testing.T) {
 	view := &ICoreWebView2{vtbl: &iCoreWebView2Vtbl{}}
 	view.vtbl.AddNavigationCompleted = NewComProc(func(this, handler, token uintptr) uintptr {
-		(*_EventRegistrationToken)(unsafe.Pointer(token)).Value = 73
+		(*_EventRegistrationToken)(comPointer(token)).Value = 73
 		return 0
 	})
 	var token _EventRegistrationToken
@@ -26,8 +25,8 @@ func TestNavigationCompletedRegistrationWritesRealToken(t *testing.T) {
 
 func TestNavigationResultDoesNotHideGetterFailure(t *testing.T) {
 	args := &ICoreWebView2NavigationCompletedEventArgs{vtbl: &_ICoreWebView2NavigationCompletedEventArgsVtbl{}}
-	args.vtbl.GetIsSuccess = NewComProc(func(this, out uintptr) uintptr { *(*int32)(unsafe.Pointer(out)) = 0; return 0 })
-	args.vtbl.GetWebErrorStatus = NewComProc(func(this, out uintptr) uintptr { *(*int32)(unsafe.Pointer(out)) = 5; return 0 })
+	args.vtbl.GetIsSuccess = NewComProc(func(this, out uintptr) uintptr { *(*int32)(comPointer(out)) = 0; return 0 })
+	args.vtbl.GetWebErrorStatus = NewComProc(func(this, out uintptr) uintptr { *(*int32)(comPointer(out)) = 5; return 0 })
 	if ok, status, err := args.Result(); ok || status != 5 || err != nil {
 		t.Fatal("certificate result lost", ok, status, err)
 	}

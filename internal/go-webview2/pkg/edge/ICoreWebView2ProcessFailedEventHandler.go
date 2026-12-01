@@ -1,4 +1,8 @@
+//go:build windows
+
 package edge
+
+import "unsafe"
 
 type _ICoreWebView2ProcessFailedEventHandlerVtbl struct {
 	_IUnknownVtbl
@@ -10,8 +14,10 @@ type ICoreWebView2ProcessFailedEventHandler struct {
 	impl _ICoreWebView2ProcessFailedEventHandlerImpl
 }
 
+var handlerProcessFailedIID = NewGUID("{79e0aea4-990b-42d9-aa1d-0fcc2e5bc7f1}")
+
 func _ICoreWebView2ProcessFailedEventHandlerIUnknownQueryInterface(this *ICoreWebView2ProcessFailedEventHandler, refiid, object uintptr) uintptr {
-	return this.impl.QueryInterface(refiid, object)
+	return callbackQueryInterface(uintptr(unsafe.Pointer(this)), refiid, object, handlerProcessFailedIID, this.impl.AddRef)
 }
 
 func _ICoreWebView2ProcessFailedEventHandlerIUnknownAddRef(this *ICoreWebView2ProcessFailedEventHandler) uintptr {

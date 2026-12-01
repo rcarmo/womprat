@@ -52,6 +52,9 @@ func TestZoomSetterNativeFloatABI(t *testing.T) {
 	// receiver, returns S_OK. NewCallback cannot test a float register ABI.
 	var code []byte
 	switch runtime.GOARCH {
+	case "386":
+		// stdcall: receiver at +4, little-endian double words at +8/+12.
+		code = []byte{0x8b, 0x54, 0x24, 0x04, 0xdd, 0x44, 0x24, 0x08, 0xdd, 0x1a, 0x31, 0xc0, 0xc2, 0x0c, 0x00}
 	case "amd64":
 		code = []byte{0xf2, 0x0f, 0x11, 0x09, 0x31, 0xc0, 0xc3} // movsd [rcx],xmm1; xor eax,eax; ret
 	case "arm64":
@@ -64,7 +67,7 @@ func TestZoomSetterNativeFloatABI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer windows.VirtualFree(address, 0, windows.MEM_RELEASE)
-	copy(unsafe.Slice((*byte)(unsafe.Pointer(address)), len(code)), code)
+	copy(unsafe.Slice((*byte)(comPointer(address)), len(code)), code)
 	var old uint32
 	if err := windows.VirtualProtect(address, uintptr(len(code)), windows.PAGE_EXECUTE_READ, &old); err != nil {
 		t.Fatal(err)

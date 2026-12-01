@@ -27,9 +27,16 @@ import (
 var installLinuxGUIAcceptance = func(*linuxContentManager) {}
 var profileLinuxGUI = func() func() { return func() {} }
 
-type linuxShell struct{ host *C.WompratGTK }
+type linuxShell struct {
+	host *C.WompratGTK
+	eval func(string)
+}
 
 func (s *linuxShell) Eval(js string) {
+	if s.eval != nil {
+		s.eval(js)
+		return
+	}
 	text := C.CString(js)
 	defer C.free(unsafe.Pointer(text))
 	C.womprat_gtk_eval(s.host, text)
@@ -37,13 +44,18 @@ func (s *linuxShell) Eval(js string) {
 func (s *linuxShell) Navigate(string) {} // Shell stays on the authenticated local origin.
 func (s *linuxShell) Resize()         {}
 
+type linuxDispatchEntry struct {
+	run    func()
+	cancel func()
+}
+
 type linuxContentManager struct {
 	app     *App
 	host    *C.WompratGTK
 	shell   *linuxShell
 	views   map[string]*linuxContentView
 	queueMu sync.Mutex
-	queue   []func()
+	queue   []linuxDispatchEntry
 	closed  bool
 	handle  cgo.Handle
 }
@@ -91,12 +103,19 @@ func (v *linuxContentView) Show()    { v.manager.Show(v.id) }
 func (v *linuxContentView) Hide()    { v.manager.call(v.id, "", 6) }
 func (v *linuxContentView) Destroy() { v.manager.Destroy(v.id) }
 func (m *linuxContentManager) dispatch(fn func()) {
+	m.dispatchOrCancel(fn, nil)
+}
+
+func (m *linuxContentManager) dispatchOrCancel(fn, onCancel func()) {
 	m.queueMu.Lock()
 	if m.closed {
 		m.queueMu.Unlock()
+		if onCancel != nil {
+			onCancel()
+		}
 		return
 	}
-	m.queue = append(m.queue, fn)
+	m.queue = append(m.queue, linuxDispatchEntry{run: fn, cancel: onCancel})
 	C.womprat_gtk_dispatch(C.uintptr_t(m.handle))
 	m.queueMu.Unlock()
 }
@@ -109,8 +128,15 @@ func goWompratClosed(handle C.uintptr_t) {
 func (m *linuxContentManager) closeQueue() {
 	m.queueMu.Lock()
 	m.closed = true
+	work := m.queue
 	m.queue = nil
 	m.queueMu.Unlock()
+	for _, entry := range work {
+		if entry.cancel != nil {
+			entry.cancel()
+		}
+	}
+	retireLinuxQueries(m, errLinuxBrowserClosed)
 }
 
 //export goWompratDispatch
@@ -120,23 +146,25 @@ func goWompratDispatch(handle C.uintptr_t) {
 
 func (m *linuxContentManager) drainQueue() {
 	m.queueMu.Lock()
-	if m.closed {
-		m.queueMu.Unlock()
-		return
-	}
 	work := m.queue
 	m.queue = nil
 	m.queueMu.Unlock()
-	for _, fn := range work {
+	for i, entry := range work {
 		// A queued close may destroy the shell while this batch is draining.
-		// Do not run later operations against destroyed GTK widgets.
+		// Do not run later operations against destroyed GTK widgets, and notify
+		// their callers that the queued work will never execute.
 		m.queueMu.Lock()
 		closed := m.closed
 		m.queueMu.Unlock()
 		if closed {
+			for _, pending := range work[i:] {
+				if pending.cancel != nil {
+					pending.cancel()
+				}
+			}
 			return
 		}
-		fn()
+		entry.run()
 	}
 }
 
@@ -227,17 +255,21 @@ func goWompratEvent(handle C.uintptr_t, id *C.char, event C.int, uri, detail *C.
 }
 
 //export goWompratQueryResult
-func goWompratQueryResult(handle C.uintptr_t, value *C.char) {
-	h := cgo.Handle(handle)
-	result := h.Value().(chan string)
-	result <- C.GoString(value)
-	h.Delete()
+func goWompratQueryResult(id C.uintptr_t, value *C.char) {
+	linuxQueryResult(uintptr(id), C.GoString(value))
+}
+
+func linuxQueryResult(id uintptr, value string) {
+	completeLinuxQuery(id, value, nil)
 }
 
 //export goWompratMessage
 func goWompratMessage(handle C.uintptr_t, id, raw *C.char) {
 	m := cgo.Handle(handle).Value().(*linuxContentManager)
-	tab, message := C.GoString(id), C.GoString(raw)
+	m.handleMessage(C.GoString(id), C.GoString(raw))
+}
+
+func (m *linuxContentManager) handleMessage(tab, message string) {
 	if len(message) > maxWebViewMessage {
 		return
 	}
@@ -385,7 +417,8 @@ func goWompratMessage(handle C.uintptr_t, id, raw *C.char) {
 				}
 			})
 		default:
-			return
+			// Unknown RPC names still complete the JavaScript Promise. The result
+			// remains nil, which is encoded as null by the common resolver below.
 		}
 		m.dispatch(func() { m.shell.Eval(fmt.Sprintf("window.__wompratResolve(%d,%s)", request.ID, jsString(result))) })
 	}()
@@ -398,6 +431,166 @@ for(const name of ['shellReady','getTabs','getNetworkState','newBrowser','naviga
 window['womprat_'+name]=function(...args){return new Promise(resolve=>{const id=++sequence;pending.set(id,resolve);window.__wompratNativeSend(JSON.stringify({id,name,args}))})};
 }
 })();`
+
+var (
+	errLinuxBrowserClosed  = fmt.Errorf("browser window closed")
+	errLinuxQueryCancelled = fmt.Errorf("browser query cancelled")
+	linuxQueryMu           sync.Mutex
+	nextLinuxQueryID       uintptr
+	linuxQueries           = make(map[uintptr]*linuxPendingQuery)
+)
+
+type linuxPendingQuery struct {
+	manager *linuxContentManager
+	done    chan struct{}
+	result  chan string
+	err     error
+}
+
+func registerLinuxQuery(m *linuxContentManager) (uintptr, *linuxPendingQuery) {
+	linuxQueryMu.Lock()
+	defer linuxQueryMu.Unlock()
+	for {
+		nextLinuxQueryID++
+		if nextLinuxQueryID != 0 {
+			if _, exists := linuxQueries[nextLinuxQueryID]; !exists {
+				break
+			}
+		}
+	}
+	pending := &linuxPendingQuery{
+		manager: m,
+		done:    make(chan struct{}),
+		result:  make(chan string, 1),
+	}
+	linuxQueries[nextLinuxQueryID] = pending
+	return nextLinuxQueryID, pending
+}
+
+func completeLinuxQuery(id uintptr, result string, err error) bool {
+	linuxQueryMu.Lock()
+	pending := linuxQueries[id]
+	if pending == nil {
+		linuxQueryMu.Unlock()
+		return false
+	}
+	delete(linuxQueries, id)
+	pending.result <- result
+	pending.err = err
+	close(pending.done)
+	linuxQueryMu.Unlock()
+	return true
+}
+
+func retireLinuxQueries(m *linuxContentManager, err error) {
+	linuxQueryMu.Lock()
+	for id, pending := range linuxQueries {
+		if pending.manager == m {
+			delete(linuxQueries, id)
+			pending.result <- ""
+			pending.err = err
+			close(pending.done)
+		}
+	}
+	linuxQueryMu.Unlock()
+}
+
+func waitLinuxQuery(id uintptr, pending *linuxPendingQuery, abort <-chan struct{}, timeoutMessage string) (string, error) {
+	timer := time.NewTimer(10 * time.Second)
+	defer timer.Stop()
+	select {
+	case <-pending.done:
+		return <-pending.result, pending.err
+	case <-abort:
+		completeLinuxQuery(id, "", errLinuxQueryCancelled)
+		<-pending.done
+		return <-pending.result, pending.err
+	case <-timer.C:
+		err := fmt.Errorf("%s", timeoutMessage)
+		completeLinuxQuery(id, "", err)
+		<-pending.done
+		return <-pending.result, pending.err
+	}
+}
+
+func (m *linuxContentManager) awaitLinuxQuery(run func(uintptr), abort <-chan struct{}, timeoutMessage string) (string, error) {
+	id, pending := registerLinuxQuery(m)
+	m.dispatchOrCancel(func() {
+		// The C callback only carries this monotonic integer; it never
+		// dereferences it. A late callback is harmless after retirement.
+		if m.host == nil {
+			completeLinuxQuery(id, "", errLinuxBrowserClosed)
+			return
+		}
+		run(id)
+	}, func() { completeLinuxQuery(id, "", errLinuxBrowserClosed) })
+	return waitLinuxQuery(id, pending, abort, timeoutMessage)
+}
+
+func (m *linuxContentManager) clearBrowserData(operation int, domain string) error {
+	text, err := m.awaitLinuxQuery(func(id uintptr) {
+		name := C.CString(domain)
+		defer C.free(unsafe.Pointer(name))
+		C.womprat_gtk_data(m.host, C.int(operation), name, C.uintptr_t(id))
+	}, nil, "browser data deletion timed out")
+	if err != nil {
+		return err
+	}
+	if text != "" {
+		return fmt.Errorf("%s", text)
+	}
+	return nil
+}
+
+func (m *linuxContentManager) queryHandler(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		Tab    string `json:"tab"`
+		Script string `json:"script"`
+	}
+	if json.NewDecoder(r.Body).Decode(&request) != nil {
+		http.Error(w, "Invalid request", http.StatusBadRequest)
+		return
+	}
+	text, err := m.awaitLinuxQuery(func(id uintptr) {
+		tab, script := C.CString(request.Tab), C.CString(request.Script)
+		defer C.free(unsafe.Pointer(tab))
+		defer C.free(unsafe.Pointer(script))
+		C.womprat_gtk_query(m.host, tab, script, C.uintptr_t(id))
+	}, r.Context().Done(), "browser query timed out")
+	if err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		return
+	}
+	json.NewEncoder(w).Encode(map[string]string{"result": text})
+}
+
+func (m *linuxContentManager) cookieDomains() ([]CookieDomain, error) {
+	text, err := m.awaitLinuxQuery(func(id uintptr) {
+		domain := C.CString("")
+		defer C.free(unsafe.Pointer(domain))
+		C.womprat_gtk_data(m.host, 3, domain, C.uintptr_t(id))
+	}, nil, "cookie enumeration timed out")
+	if err != nil {
+		return nil, err
+	}
+	if strings.HasPrefix(text, "!") {
+		return nil, fmt.Errorf("%s", text[1:])
+	}
+	counts := map[string]int{}
+	for _, domain := range strings.Split(text, "\n") {
+		if domain != "" {
+			counts[domain]++
+		}
+	}
+	out := make([]CookieDomain, 0, len(counts))
+	for domain, count := range counts {
+		out = append(out, CookieDomain{domain, count})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Domain < out[j].Domain })
+	return out, nil
+}
 
 func runGUI(app *App, shellURL string) {
 	if os.Getenv("WOMPRAT_HEADLESS") == "1" {
@@ -430,57 +623,12 @@ func runGUI(app *App, shellURL string) {
 	if m.host == nil {
 		log.Fatal("Cannot create GTK window: a desktop display is required")
 	}
-	m.shell = &linuxShell{m.host}
+	m.shell = &linuxShell{host: m.host}
 	app.webview = m.shell
 	app.dispatch = m.dispatch
 	app.contentViews = m
-	app.clearLinuxBrowserData = func(operation int, domain string) error {
-		result := make(chan string, 1)
-		handle := cgo.NewHandle(result)
-		m.dispatch(func() {
-			text := C.CString(domain)
-			defer C.free(unsafe.Pointer(text))
-			C.womprat_gtk_data(m.host, C.int(operation), text, C.uintptr_t(handle))
-		})
-		select {
-		case err := <-result:
-			if err != "" {
-				return fmt.Errorf("%s", err)
-			}
-			return nil
-		case <-time.After(10 * time.Second):
-			return fmt.Errorf("browser data deletion timed out")
-		}
-	}
-	app.linuxCookieDomains = func() ([]CookieDomain, error) {
-		result := make(chan string, 1)
-		handle := cgo.NewHandle(result)
-		m.dispatch(func() {
-			text := C.CString("")
-			defer C.free(unsafe.Pointer(text))
-			C.womprat_gtk_data(m.host, 3, text, C.uintptr_t(handle))
-		})
-		select {
-		case text := <-result:
-			if strings.HasPrefix(text, "!") {
-				return nil, fmt.Errorf("%s", text[1:])
-			}
-			counts := map[string]int{}
-			for _, domain := range strings.Split(text, "\n") {
-				if domain != "" {
-					counts[domain]++
-				}
-			}
-			out := make([]CookieDomain, 0, len(counts))
-			for domain, count := range counts {
-				out = append(out, CookieDomain{domain, count})
-			}
-			sort.Slice(out, func(i, j int) bool { return out[i].Domain < out[j].Domain })
-			return out, nil
-		case <-time.After(10 * time.Second):
-			return nil, fmt.Errorf("cookie enumeration timed out")
-		}
-	}
+	app.clearLinuxBrowserData = m.clearBrowserData
+	app.linuxCookieDomains = m.cookieDomains
 	installLinuxGUIAcceptance(m)
 	fmt.Printf("WOMPRAT_SHELL_URL=%s\nWOMPRAT_TOKEN=%s\n", shellURL, app.sessionToken)
 	C.womprat_gtk_run(m.host)

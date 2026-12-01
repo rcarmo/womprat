@@ -51,6 +51,11 @@ docker exec --user "$(id -u):$(id -g)" "$name" bash -c '
  mkdir -p "$WOMPRAT_RUN_DIR/extracted";cd "$WOMPRAT_RUN_DIR/extracted"
  "$1" --appimage-extract > "$WOMPRAT_RUN_DIR/extraction.log"
  export LD_LIBRARY_PATH="$PWD/squashfs-root/usr/lib"
+ [[ -f squashfs-root/usr/lib/gio/modules/libgiognutls.so && -f squashfs-root/etc/ca-bundle.crt ]]
+ grep -aFq "/opt/womprat/etc/ca-bundle.crt" squashfs-root/usr/lib/libgnutls.so.30
+ if grep -aFq "/etc/ssl/certs/ca-certificates.crt" squashfs-root/usr/lib/libgnutls.so.30;then
+   echo "Unrelocated GnuTLS CA bundle path in AppImage" >&2;exit 1
+ fi
  missing=0
  while IFS= read -r -d "" file;do
    result=$(ldd "$file" 2>/dev/null || true)
@@ -59,7 +64,9 @@ docker exec --user "$(id -u):$(id -g)" "$name" bash -c '
  [[ $missing == 0 ]] || { echo "Unbundled Fedora dependencies" >&2;exit 1; }
  /usr/bin/env -u LD_LIBRARY_PATH go version -m squashfs-root/usr/bin/womprat > "$WOMPRAT_RUN_DIR/release-build-settings.txt"
  grep -q -- "-tags=webkitgui" "$WOMPRAT_RUN_DIR/release-build-settings.txt"
- ! grep -qE "guittest|main.debugBuild=1" "$WOMPRAT_RUN_DIR/release-build-settings.txt"
+ if grep -qE "guittest|main.debugBuild=1" "$WOMPRAT_RUN_DIR/release-build-settings.txt";then
+   echo "Test or debug build metadata in release AppImage" >&2;exit 1
+ fi
  echo "PASS Fedora 44 dependency and release-build preflight (no host GTK/WebKit)"
 ' sh "$image" > "$stage/preflight.log" 2>&1 || { cat "$stage/preflight.log";exit 1; }
 cat "$stage/preflight.log"

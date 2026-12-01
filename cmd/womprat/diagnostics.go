@@ -100,17 +100,17 @@ func (a *App) diagnoseTailscale(ctx context.Context) (string, error) {
 
 func diagnoseSOCKSListener(ctx context.Context) (string, error) {
 	var d net.Dialer
-	conn, err := d.DialContext(ctx, "tcp", socksAddr)
+	conn, err := d.DialContext(ctx, "tcp", getSOCKSAddr())
 	if err != nil {
 		return "", err
 	}
 	defer conn.Close()
-	return "listening on " + socksAddr, nil
+	return "listening on " + getSOCKSAddr(), nil
 }
 
 func diagnoseSOCKSDomainConnect(ctx context.Context) (string, error) {
 	var d net.Dialer
-	conn, err := d.DialContext(ctx, "tcp", socksAddr)
+	conn, err := d.DialContext(ctx, "tcp", getSOCKSAddr())
 	if err != nil {
 		return "", fmt.Errorf("connect to SOCKS listener: %w", err)
 	}

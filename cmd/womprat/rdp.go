@@ -75,7 +75,7 @@ func (a *App) handleRDPWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	ws, err := acceptLocalWebSocket(w, r)
 	if err != nil {
 		log.Printf("rdp websocket accept: %v", err)
 		return

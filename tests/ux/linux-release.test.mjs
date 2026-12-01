@@ -102,6 +102,105 @@ test('AppImage helper relocation preserves offsets and fails on unknown WebKit l
   expect(launcher).not.toContain('WEBKIT_DISABLE_SANDBOX');
 });
 
+test('GnuTLS CA relocation preserves offsets and fails closed on unknown layouts', () => {
+  const root=mkdtempSync(join(process.env.WOMPRAT_RUN_DIR,'gnutls-relocate-'));
+  try {
+    const old='/etc/ssl/certs/ca-certificates.crt';
+    const replacement='/opt/womprat/etc/ca-bundle.crt';
+    const file=join(root,'libgnutls.so.30');
+    const original=Buffer.concat([Buffer.from('gnutls-prefix'),Buffer.from(old+'\0'),Buffer.from('gnutls-tail')]);
+    writeFileSync(file,original);
+    const result=spawnSync(process.execPath,['scripts/relocate-webkit.mjs','--gnutls',file],{encoding:'utf8'});
+    expect(result.status).toBe(0);
+    const relocated=readFileSync(file);
+    expect(relocated.length).toBe(original.length);
+    const offset=Buffer.from('gnutls-prefix').length;
+    const expected=Buffer.concat([Buffer.from(replacement),Buffer.alloc(Buffer.from(old+'\0').length-replacement.length)]);
+    expect(relocated.subarray(offset,offset+expected.length)).toEqual(expected);
+    expect(relocated.subarray(0,offset)).toEqual(Buffer.from('gnutls-prefix'));
+    expect(relocated.subarray(offset+expected.length)).toEqual(Buffer.from('gnutls-tail'));
+
+    for(const invalid of [
+      Buffer.from('no compiled CA path\0'),
+      Buffer.concat([Buffer.from(old+'\0first'),Buffer.from(old+'\0second')]),
+    ]){
+      writeFileSync(file,invalid);
+      expect(spawnSync(process.execPath,['scripts/relocate-webkit.mjs','--gnutls',file],{encoding:'utf8'}).status).not.toBe(0);
+      expect(readFileSync(file)).toEqual(invalid);
+    }
+
+    const webkit=join(root,'libwebkit.so');
+    const webkitOld='/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1';
+    writeFileSync(webkit,Buffer.concat([Buffer.from(webkitOld+'\0'),Buffer.from(webkitOld+'/injected-bundle/\0')]));
+    writeFileSync(file,original);
+    expect(spawnSync(process.execPath,['scripts/relocate-webkit.mjs',webkit,file],{encoding:'utf8'}).status).toBe(0);
+    expect(readFileSync(file).length).toBe(original.length);
+  } finally {rmSync(root,{recursive:true,force:true})}
+});
+
+test('Linux AppImage wires GIO TLS and host CA bundles into the sandbox', () => {
+  const build=readFileSync('scripts/linux-appimage-build.sh','utf8');
+  const container=readFileSync('scripts/linux-appimage-container.sh','utf8');
+  const launcher=readFileSync('scripts/appimage-apprun.sh','utf8');
+  const fedora=readFileSync('tests/linux/fedora-appimage.sh','utf8');
+
+  expect(build).toContain('libwebkit2gtk-4.1-dev glib-networking ca-certificates');
+  expect(container).toContain('cp -a /usr/lib/x86_64-linux-gnu/gio/modules "$appdir/usr/lib/gio/"');
+  expect(container).toContain('[[ -f "$appdir/usr/lib/gio/modules/libgiognutls.so" ]]');
+  expect(container.indexOf('cp -a /usr/lib/x86_64-linux-gnu/gio/modules')).toBeLessThan(container.indexOf("while IFS= read -r -d '' elf"));
+  expect(container).toContain('cp -L /etc/ssl/certs/ca-certificates.crt "$appdir/etc/ca-bundle.crt"');
+  expect(container).toContain('bun scripts/relocate-webkit.mjs --gnutls "$appdir/usr/lib/libgnutls.so.30"');
+
+  const packagedCaGuard=launcher.indexOf('if [[ -f "$APPDIR/etc/ca-bundle.crt" ]]');
+  const appMount=launcher.indexOf('--ro-bind "$APPDIR" "$opt_root/womprat"');
+  const caMount=launcher.indexOf('--ro-bind "$host_ca" "$opt_root/womprat/etc/ca-bundle.crt"');
+  expect(packagedCaGuard).toBeGreaterThan(appMount);
+  expect(caMount).toBeGreaterThan(packagedCaGuard);
+  expect(launcher).toContain('SSL_CERT_FILE:-');
+  expect(launcher).toContain('[[ -f "$SSL_CERT_FILE" && -r "$SSL_CERT_FILE" ]]');
+  expect(launcher).toContain('[[ -f "$candidate" && -r "$candidate" ]]');
+  for(const path of ['/etc/ssl/certs/ca-certificates.crt','/etc/pki/tls/certs/ca-bundle.crt','/etc/ssl/ca-bundle.pem','/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.crt']) expect(launcher).toContain(path);
+  const bwrap=launcher.indexOf('exec /usr/bin/bwrap');
+  const gio=launcher.indexOf('export GIO_MODULE_DIR="$APPDIR/usr/lib/gio/modules"');
+  expect(gio).toBeGreaterThan(bwrap);
+
+  expect(fedora).toContain('[[ -f squashfs-root/usr/lib/gio/modules/libgiognutls.so && -f squashfs-root/etc/ca-bundle.crt ]]');
+  expect(fedora).toContain('grep -aFq "/opt/womprat/etc/ca-bundle.crt" squashfs-root/usr/lib/libgnutls.so.30');
+  expect(fedora).toContain('if grep -aFq "/etc/ssl/certs/ca-certificates.crt" squashfs-root/usr/lib/libgnutls.so.30;then');
+  expect(fedora).toContain('if grep -qE "guittest|main.debugBuild=1" "$WOMPRAT_RUN_DIR/release-build-settings.txt";then');
+  expect(fedora).not.toContain('\n ! grep ');
+
+  const caGuard=fedora.match(/if grep -aFq "\/etc\/ssl\/certs\/ca-certificates\.crt" squashfs-root\/usr\/lib\/libgnutls\.so\.30;then\n[\s\S]*?\n fi/);
+  expect(caGuard).not.toBeNull();
+  const root=mkdtempSync(join(process.env.WOMPRAT_RUN_DIR,'fedora-ca-preflight-'));
+  try {
+    mkdirSync(join(root,'squashfs-root/usr/lib'),{recursive:true});
+    const gnutls=join(root,'squashfs-root/usr/lib/libgnutls.so.30');
+    writeFileSync(gnutls,Buffer.from('/etc/ssl/certs/ca-certificates.crt\0'));
+    const failed=spawnSync('bash',['-c',`set -euo pipefail\ncd "$1"\n${caGuard[0]}`,'bash',root],{encoding:'utf8'});
+    expect(failed.status).not.toBe(0);
+    expect(failed.stderr).toContain('Unrelocated GnuTLS CA bundle path in AppImage');
+    writeFileSync(gnutls,Buffer.from('/opt/womprat/etc/ca-bundle.crt\0'));
+    expect(spawnSync('bash',['-c',`set -euo pipefail\ncd "$1"\n${caGuard[0]}`,'bash',root],{encoding:'utf8'}).status).toBe(0);
+  } finally {rmSync(root,{recursive:true,force:true})}
+
+  const layout=readFileSync('tests/linux/appimage-layout.sh','utf8');
+  expect(layout).toContain('EXPECTED_CA_FILE="$fixture/host-ca.crt"');
+  expect(layout).toContain('SSL_CERT_FILE="$fixture/ca-directory"');
+  expect(layout).toContain('cmp -s /opt/womprat/etc/ca-bundle.crt "$EXPECTED_CA_FILE"');
+
+  const native=readFileSync('tests/linux/fedora-native-run.sh','utf8');
+  const capture=native.indexOf("printf 'Capturing packaged native backtrace");
+  const kill=native.indexOf('kill "$pid"',capture);
+  const wait=native.indexOf('wait "$pid"',kill);
+  const gdb=native.indexOf('timeout 45 dbus-run-session -- /usr/bin/bwrap',capture);
+  expect(kill).toBeGreaterThan(capture);
+  expect(wait).toBeGreaterThan(kill);
+  expect(gdb).toBeGreaterThan(wait);
+  expect(native).toContain('--ro-bind "$host_ca" "$opt_root/womprat/etc/ca-bundle.crt"');
+  expect(native).toContain("-ex 'set environment GIO_MODULE_DIR /opt/womprat/usr/lib/gio/modules'");
+});
+
 test('CI wires main/PR/release parity gates and separate accepted checksums', () => {
   expect(linux).toContain('branches: [main]');
   expect(linux).toContain('pull_request:');

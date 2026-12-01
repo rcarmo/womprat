@@ -23,14 +23,14 @@ func TestNavigationDiagnosticsTracksOnlyMainDocumentAndCleansUp(t *testing.T) {
 	wv := &ICoreWebView2{vtbl: &iCoreWebView2Vtbl{}}
 	var start *certificateEventHandler
 	wv.vtbl.AddNavigationStarting = NewComProc(func(this, h, out uintptr) uintptr {
-		start = (*certificateEventHandler)(unsafe.Pointer(h))
+		start = (*certificateEventHandler)(comPointer(h))
 		start.addRef()
-		(*_EventRegistrationToken)(unsafe.Pointer(out)).Value = 8
+		(*_EventRegistrationToken)(comPointer(out)).Value = 0x123456789abcdef0
 		return 0
 	})
 	removed := 0
-	wv.vtbl.RemoveNavigationStarting = NewComProc(func(this, token uintptr) uintptr {
-		if token != 8 {
+	wv.vtbl.RemoveNavigationStarting = testRemoveEventProc(func(this uintptr, token _EventRegistrationToken) uintptr {
+		if token.Value != 0x123456789abcdef0 {
 			t.Error("start token mismatch")
 		}
 		start.release()
@@ -38,17 +38,17 @@ func TestNavigationDiagnosticsTracksOnlyMainDocumentAndCleansUp(t *testing.T) {
 		return 0
 	})
 	wv.vtbl.GetDevToolsProtocolEventReceiver = NewComProc(func(this, name, out uintptr) uintptr {
-		event := windows.UTF16PtrToString((*uint16)(unsafe.Pointer(name)))
+		event := windows.UTF16PtrToString((*uint16)(comPointer(name)))
 		r := &devToolsEventReceiver{vtbl: &devToolsEventReceiverVtbl{}}
 		r.vtbl.AddEvent = NewComProc(func(this, h, token uintptr) uintptr {
-			handler := (*certificateEventHandler)(unsafe.Pointer(h))
+			handler := (*certificateEventHandler)(comPointer(h))
 			handler.addRef()
 			handlers[event] = handler
-			(*_EventRegistrationToken)(unsafe.Pointer(token)).Value = 31
+			(*_EventRegistrationToken)(comPointer(token)).Value = 0x123456789abcdef0
 			return 0
 		})
-		r.vtbl.RemoveEvent = NewComProc(func(this, token uintptr) uintptr {
-			if token != 31 {
+		r.vtbl.RemoveEvent = testRemoveEventProc(func(this uintptr, token _EventRegistrationToken) uintptr {
+			if token.Value != 0x123456789abcdef0 {
 				t.Error("event token mismatch")
 			}
 			handlers[event].release()
@@ -57,12 +57,12 @@ func TestNavigationDiagnosticsTracksOnlyMainDocumentAndCleansUp(t *testing.T) {
 		})
 		r.vtbl.Release = NewComProc(func(this uintptr) uintptr { return 0 })
 		receivers = append(receivers, r)
-		*(**devToolsEventReceiver)(unsafe.Pointer(out)) = r
+		*(**devToolsEventReceiver)(comPointer(out)) = r
 		return 0
 	})
 	wv.vtbl.CallDevToolsProtocolMethod = NewComProc(func(this, name, params, h uintptr) uintptr {
-		method := windows.UTF16PtrToString((*uint16)(unsafe.Pointer(name)))
-		handler := (*certificateEventHandler)(unsafe.Pointer(h))
+		method := windows.UTF16PtrToString((*uint16)(comPointer(name)))
+		handler := (*certificateEventHandler)(comPointer(h))
 		handler.addRef()
 		completions[method] = handler
 		return 0

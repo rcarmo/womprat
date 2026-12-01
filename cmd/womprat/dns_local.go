@@ -10,6 +10,56 @@ import (
 	"tailscale.com/types/netmap"
 )
 
+func equalLowerDNS(a, b string) bool {
+	ascii := true
+	for i := 0; i < len(a); i++ {
+		if a[i] >= 0x80 {
+			ascii = false
+			break
+		}
+	}
+	for i := 0; ascii && i < len(b); i++ {
+		if b[i] >= 0x80 {
+			ascii = false
+		}
+	}
+	if !ascii {
+		return strings.ToLower(a) == strings.ToLower(b)
+	}
+	if len(a) != len(b) {
+		return false
+	}
+	for i := 0; i < len(a); i++ {
+		ac, bc := a[i], b[i]
+		if ac >= 'A' && ac <= 'Z' {
+			ac += 'a' - 'A'
+		}
+		if bc >= 'A' && bc <= 'Z' {
+			bc += 'a' - 'A'
+		}
+		if ac != bc {
+			return false
+		}
+	}
+	return true
+}
+
+func nodeMatchesDNSName(node tailcfg.NodeView, clean string, singleLabel bool) bool {
+	clean = strings.TrimRight(clean, ".")
+	fqdn := strings.TrimRight(node.Name(), ".")
+	if clean == "" || fqdn == "" {
+		return false
+	}
+	if equalLowerDNS(fqdn, clean) {
+		return true
+	}
+	if !singleLabel {
+		return false
+	}
+	first, _, _ := strings.Cut(fqdn, ".")
+	return equalLowerDNS(first, clean)
+}
+
 // Preserve MagicDNS and ExtraRecords without invoking an upstream forwarder.
 // Unknown names continue through Tailscale's selected resolver route, never the OS.
 func localTailnetDNSAnswer(nm *netmap.NetworkMap, name, record string) ([]byte, bool, error) {
@@ -17,16 +67,19 @@ func localTailnetDNSAnswer(nm *netmap.NetworkMap, name, record string) ([]byte, 
 		return nil, false, fmt.Errorf("no Tailscale network map")
 	}
 	clean := strings.ToLower(strings.TrimSuffix(name, "."))
+	singleLabel := !strings.Contains(clean, ".")
 	var ips []netip.Addr
 	known := false
-	nodes := append([]tailcfg.NodeView{nm.SelfNode}, nm.Peers...)
-	for _, node := range nodes {
-		if !node.Valid() {
-			continue
+	if nm.SelfNode.Valid() && nodeMatchesDNSName(nm.SelfNode, clean, singleLabel) {
+		known = true
+		for _, p := range nm.SelfNode.Addresses().All() {
+			if p.IsSingleIP() {
+				ips = append(ips, p.Addr())
+			}
 		}
-		fqdn := strings.ToLower(strings.TrimSuffix(node.Name(), "."))
-		// Single-label short names are the corresponding MagicDNS first label.
-		if clean != fqdn && (strings.Contains(clean, ".") || clean != strings.Split(fqdn, ".")[0]) {
+	}
+	for _, node := range nm.Peers {
+		if !node.Valid() || !nodeMatchesDNSName(node, clean, singleLabel) {
 			continue
 		}
 		known = true

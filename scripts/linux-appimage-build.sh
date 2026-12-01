@@ -41,7 +41,7 @@ docker run --detach --name "$name" \
   --env HOME="$stage/home" --env PATH="$goroot/bin:/usr/local/bin:/usr/bin:/bin" \
   --env VERSION --env COMMIT \
   debian:bookworm-slim sleep infinity >/dev/null
-docker exec "$name" bash -c 'apt-get update -qq; apt-get install -y --no-install-recommends build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev ca-certificates curl squashfs-tools git librsvg2-common file' > "$stage/install.log" 2>&1
+docker exec "$name" bash -c 'apt-get update -qq; apt-get install -y --no-install-recommends build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev glib-networking ca-certificates curl squashfs-tools git librsvg2-common file' > "$stage/install.log" 2>&1
 # Docker/apt can change the owner of the bind-mounted /tmp. Restore caller
 # ownership only after apt has finished, before entering the guarded paths.
 docker exec "$name" chown "$(id -u):$(id -g)" "$stage/tmp"

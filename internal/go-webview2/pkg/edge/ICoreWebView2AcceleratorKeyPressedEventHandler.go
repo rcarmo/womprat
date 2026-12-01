@@ -1,3 +1,5 @@
+//go:build windows
+
 package edge
 
 import "unsafe"
@@ -16,8 +18,11 @@ func (i *ICoreWebView2AcceleratorKeyPressedEventHandler) AddRef() uintptr {
 	r, _, _ := i.vtbl.AddRef.Call(uintptr(unsafe.Pointer(i)))
 	return r
 }
+
+var handlerAcceleratorIID = NewGUID("{b29c7e28-fa79-41a8-8e44-65811c76dcb2}")
+
 func _ICoreWebView2AcceleratorKeyPressedEventHandlerIUnknownQueryInterface(this *ICoreWebView2AcceleratorKeyPressedEventHandler, refiid, object uintptr) uintptr {
-	return this.impl.QueryInterface(refiid, object)
+	return callbackQueryInterface(uintptr(unsafe.Pointer(this)), refiid, object, handlerAcceleratorIID, this.impl.AddRef)
 }
 
 func _ICoreWebView2AcceleratorKeyPressedEventHandlerIUnknownAddRef(this *ICoreWebView2AcceleratorKeyPressedEventHandler) uintptr {

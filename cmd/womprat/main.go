@@ -42,6 +42,7 @@ var (
 	commit                = "dev"
 	tabIDSequence         uint64
 	errNoTailscaleAuthKey = errors.New("no tailscale auth key")
+	errAppShuttingDown    = errors.New("womprat is shutting down")
 	// debugBuild is set via -ldflags "-X main.debugBuild=1" to force verbose
 	// logging (and WebView devtools) regardless of stored config. Empty in normal
 	// release builds, so default behavior is unchanged.
@@ -134,6 +135,9 @@ type App struct {
 	downloadTicketMu      sync.Mutex
 	downloadTickets       map[string]downloadTicket
 	dispatch              func(func())
+	shuttingDown          bool
+	socksListener         net.Listener
+	httpServer            *http.Server
 	serverPort            int
 	lastCloseAt           time.Time
 	lastCloseTab          string
@@ -188,11 +192,19 @@ func main() {
 		log.Fatal(err)
 	}
 	app.serverPort = listener.Addr().(*net.TCPAddr).Port
-	logStartupBanner(app)
-	go serveLocalHTTP(listener, mux)
+	app.httpServer = &http.Server{
+		Handler:           localHostGuard(listener.Addr().String(), mux),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
 
-	// Start SOCKS5 proxy (port must be open before WebView2 starts)
-	startSOCKS5Listener(app)
+	// Start SOCKS5 proxy (port must be open before WebView2 starts). Binding is
+	// fail-closed so WebView2 can never be routed to an unrelated local service.
+	if err := startSOCKS5Listener(app); err != nil {
+		_ = listener.Close()
+		log.Fatalf("SOCKS5 proxy unavailable: %v", err)
+	}
+	logStartupBanner(app)
+	go serveLocalHTTP(listener, app.httpServer)
 
 	// Start Tailscale only after the configured unlock gate is satisfied.
 	if !app.locked {
@@ -207,8 +219,8 @@ func main() {
 	app.shutdown()
 }
 
-func serveLocalHTTP(listener net.Listener, handler http.Handler) {
-	if err := http.Serve(listener, localHostGuard(listener.Addr().String(), handler)); err != nil && !errors.Is(err, http.ErrServerClosed) {
+func serveLocalHTTP(listener net.Listener, server *http.Server) {
+	if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Printf("local HTTP server stopped: %v", err)
 	}
 }
@@ -843,9 +855,30 @@ func (a *App) goHome() {
 }
 
 func (a *App) shutdown() {
+	a.mu.Lock()
+	a.shuttingDown = true
+	srv := a.httpServer
+	a.httpServer = nil
+	ln := a.socksListener
+	a.socksListener = nil
+	a.mu.Unlock()
+
+	a.cancelDownloadsAndWait(2 * time.Second)
+
+	if ln != nil {
+		_ = ln.Close()
+	}
+	if srv != nil {
+		shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 2*time.Second)
+		err := srv.Shutdown(shutdownCtx)
+		cancelShutdown()
+		if err != nil {
+			_ = srv.Close()
+		}
+	}
+
 	a.stopTailscaleRetry()
 	a.tsStartMu.Lock()
-	defer a.tsStartMu.Unlock()
 	a.mu.Lock()
 	ts := a.tsServer
 	a.tsServer = nil
@@ -854,6 +887,8 @@ func (a *App) shutdown() {
 	if ts != nil {
 		_ = ts.Close()
 	}
+	a.tsStartMu.Unlock()
+	a.stopTailscaleRetry()
 }
 
 func (a *App) startTailscale() error {
@@ -864,6 +899,13 @@ func (a *App) startTailscaleContext(parent context.Context) error {
 	a.stopExitNodeRecovery()
 	a.tsStartMu.Lock()
 	defer a.tsStartMu.Unlock()
+
+	a.mu.Lock()
+	shuttingDown := a.shuttingDown
+	a.mu.Unlock()
+	if shuttingDown {
+		return errAppShuttingDown
+	}
 
 	authKey, err := GetCredential("tailscale-key")
 	if err != nil || authKey == "" {
@@ -898,6 +940,11 @@ func (a *App) startTailscaleContext(parent context.Context) error {
 	}
 
 	a.mu.Lock()
+	if a.shuttingDown {
+		a.mu.Unlock()
+		_ = ts.Close()
+		return errAppShuttingDown
+	}
 	a.tsServer = ts
 	a.tsLastError = ""
 	a.mu.Unlock()
@@ -993,6 +1040,13 @@ func (a *App) applyConfiguredExitNode(parent context.Context, exitNode string) e
 
 func (a *App) scheduleTailscaleRetry() {
 	a.tsRetryMu.Lock()
+	a.mu.Lock()
+	shuttingDown := a.shuttingDown
+	a.mu.Unlock()
+	if shuttingDown {
+		a.tsRetryMu.Unlock()
+		return
+	}
 	if a.tsRetrying {
 		a.tsRetryMu.Unlock()
 		return
@@ -1027,7 +1081,7 @@ func (a *App) scheduleTailscaleRetry() {
 			if err := start(ctx); err == nil {
 				log.Printf("Tailscale retry connected on attempt %d", attempt)
 				return
-			} else if errors.Is(err, errNoTailscaleAuthKey) {
+			} else if errors.Is(err, errNoTailscaleAuthKey) || errors.Is(err, errAppShuttingDown) {
 				return
 			} else {
 				log.Printf("Tailscale retry %d failed: %v", attempt, err)
@@ -1420,7 +1474,7 @@ func (a *App) handleAbout(w http.ResponseWriter, r *http.Request) {
 		"tsnet":                moduleVersion("tailscale.com/tsnet"),
 		"configDir":            configDir(),
 		"webviewData":          webviewDataPath(),
-		"socks":                socksAddr,
+		"socks":                getSOCKSAddr(),
 		"localAPI":             fmt.Sprintf("127.0.0.1:%d", a.serverPort),
 		"tsConnected":          tsConnected,
 		"exitNode":             exitNode,

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
 	"tailscale.com/types/dnstype"
@@ -21,6 +23,10 @@ import (
 // associate with a WireGuard peer or subnet/exit-node route. No host dialer is
 // called by this query path.
 type tailnetDNSRoute func(netip.Addr) (string, error)
+
+const maxDNSPacketBytes = 65535
+
+var dnsRandRead = rand.Read
 
 func queryDNSOverTailnet(ctx context.Context, name, record string, resolvers []*dnstype.Resolver, route tailnetDNSRoute, dial tailnetDial) (packet []byte, server, transport, peerRoute string, err error) {
 	fqdn, e := dnsmessage.NewName(strings.TrimSuffix(name, ".") + ".")
@@ -35,7 +41,13 @@ func queryDNSOverTailnet(ctx context.Context, name, record string, resolvers []*
 		err = fmt.Errorf("unsupported DNS type %q", record)
 		return
 	}
-	builder := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: 0x3210, RecursionDesired: true})
+	var idBuf [2]byte
+	if _, e = dnsRandRead(idBuf[:]); e != nil {
+		err = e
+		return
+	}
+	queryID := binary.BigEndian.Uint16(idBuf[:])
+	builder := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: queryID, RecursionDesired: true})
 	builder.StartQuestions()
 	if e = builder.Question(dnsmessage.Question{Name: fqdn, Type: typ, Class: dnsmessage.ClassINET}); e != nil {
 		err = e
@@ -93,9 +105,15 @@ func queryDNSOverTailnet(ctx context.Context, name, record string, resolvers []*
 		return
 	}
 	if dohURL != nil {
-		tr := &http.Transport{Proxy: nil, DisableKeepAlives: true, DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return dial(ctx, "tcp", target.String())
-		}}
+		tr := &http.Transport{
+			Proxy:                 nil,
+			DisableKeepAlives:     true,
+			ResponseHeaderTimeout: 10 * time.Second,
+			TLSHandshakeTimeout:   10 * time.Second,
+			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return dial(ctx, "tcp", target.String())
+			},
+		}
 		defer tr.CloseIdleConnections()
 		client := &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 		request, reqErr := http.NewRequestWithContext(ctx, http.MethodPost, dohURL.String(), bytes.NewReader(question))
@@ -119,7 +137,13 @@ func queryDNSOverTailnet(ctx context.Context, name, record string, resolvers []*
 			err = fmt.Errorf("DoH returned non-DNS content type %q", response.Header.Get("Content-Type"))
 			return
 		}
-		packet, err = io.ReadAll(io.LimitReader(response.Body, 65536))
+		packet, err = io.ReadAll(io.LimitReader(response.Body, maxDNSPacketBytes+1))
+		if err == nil && len(packet) > maxDNSPacketBytes {
+			err = fmt.Errorf("DoH response exceeds maximum DNS message size")
+		}
+		if err == nil && len(packet) == 0 {
+			err = fmt.Errorf("DoH response is empty")
+		}
 	} else {
 		conn, dialErr := dial(ctx, "tcp", target.String())
 		if dialErr != nil {
@@ -145,6 +169,10 @@ func queryDNSOverTailnet(ctx context.Context, name, record string, resolvers []*
 			err = e
 			return
 		}
+		if size == 0 {
+			err = fmt.Errorf("TCP DNS response is empty")
+			return
+		}
 		packet = make([]byte, size)
 		_, err = io.ReadFull(conn, packet)
 	}
@@ -156,7 +184,7 @@ func queryDNSOverTailnet(ctx context.Context, name, record string, resolvers []*
 		err = e
 		return
 	}
-	if !response.Header.Response || response.Header.ID != 0x3210 || len(response.Questions) != 1 || response.Questions[0].Name != fqdn || response.Questions[0].Type != typ {
+	if !response.Header.Response || response.Header.ID != queryID || len(response.Questions) != 1 || !strings.EqualFold(response.Questions[0].Name.String(), fqdn.String()) || response.Questions[0].Type != typ {
 		err = fmt.Errorf("DNS response does not match query")
 	}
 	return

@@ -21,9 +21,38 @@ import (
 // Tailscale. It is a var (not const) so integration tests can toggle it.
 var allowDirectDial = debugBuild == "1" && os.Getenv("WOMPRAT_DIRECT") == "1"
 
-var socksAddr = "127.0.0.1:1080"
+const defaultSOCKSAddr = "127.0.0.1:1080"
+
+var socksAddr = defaultSOCKSAddr
+var socksStateMu sync.RWMutex
+
+func getSOCKSAddr() string {
+	socksStateMu.RLock()
+	defer socksStateMu.RUnlock()
+	return socksAddr
+}
+
+func setSOCKSAddr(addr string) {
+	socksStateMu.Lock()
+	socksAddr = addr
+	socksStateMu.Unlock()
+}
 
 const socksDialTimeout = 10 * time.Second
+const socksHandshakeTimeout = 10 * time.Second
+
+// socksHandshakeTimeoutOverride is a test hook; production always uses the
+// conservative fixed handshake deadline above.
+var socksHandshakeTimeoutOverride time.Duration
+
+func currentSOCKSHandshakeTimeout() time.Duration {
+	socksStateMu.RLock()
+	defer socksStateMu.RUnlock()
+	if socksHandshakeTimeoutOverride > 0 {
+		return socksHandshakeTimeoutOverride
+	}
+	return socksHandshakeTimeout
+}
 
 // SOCKS5 reply codes (RFC 1928 section 6). Using accurate codes lets the browser
 // distinguish failure causes (not connected vs host unreachable vs refused)
@@ -65,29 +94,50 @@ func socksReplyForDialError(err error) byte {
 	}
 }
 
-// startSOCKS5Listener starts the SOCKS5 listener immediately.
-// It can serve requests as soon as app.tsServer is non-nil.
-func startSOCKS5Listener(app *App) {
-	ln, err := net.Listen("tcp", socksAddr)
+// startSOCKS5Listener starts the SOCKS5 listener on the deterministic
+// loopback address. It can serve requests as soon as app.tsServer is non-nil.
+func startSOCKS5Listener(app *App) error {
+	return startSOCKS5ListenerOn(app, defaultSOCKSAddr)
+}
+
+func startSOCKS5ListenerOn(app *App, address string) error {
+	ln, err := net.Listen("tcp", address)
 	if err != nil {
-		log.Printf("SOCKS5 listen failed: %v", err)
-		return
+		return fmt.Errorf("listen on %s: %w", address, err)
 	}
-	go func() {
-		for {
-			conn, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			host, _, _ := net.SplitHostPort(conn.RemoteAddr().String())
-			if host != "127.0.0.1" && host != "::1" {
-				conn.Close()
-				continue
-			}
-			go handleSOCKS5(conn, app)
+	boundAddr := ln.Addr().String()
+	if err := setWebView2ProxyArgs(boundAddr); err != nil {
+		_ = ln.Close()
+		return fmt.Errorf("set WebView2 SOCKS proxy arguments: %w", err)
+	}
+
+	setSOCKSAddr(boundAddr)
+	app.mu.Lock()
+	previous := app.socksListener
+	app.socksListener = ln
+	if previous != nil {
+		_ = previous.Close()
+	}
+	app.mu.Unlock()
+
+	go acceptSOCKS5(ln, app)
+	log.Printf("SOCKS5 proxy on %s (waiting for tailscale)", boundAddr)
+	return nil
+}
+
+func acceptSOCKS5(ln net.Listener, app *App) {
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
 		}
-	}()
-	log.Printf("SOCKS5 proxy on %s (waiting for tailscale)", socksAddr)
+		host, _, _ := net.SplitHostPort(conn.RemoteAddr().String())
+		if host != "127.0.0.1" && host != "::1" {
+			_ = conn.Close()
+			continue
+		}
+		go handleSOCKS5(conn, app)
+	}
 }
 
 func handleSOCKS5(conn net.Conn, app *App) {
@@ -96,6 +146,7 @@ func handleSOCKS5(conn net.Conn, app *App) {
 
 func handleSOCKS5WithDial(conn net.Conn, app *App, dial func(context.Context, *tsnet.Server, string) (net.Conn, error)) {
 	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(currentSOCKSHandshakeTimeout()))
 
 	// RFC 1928 greeting: VER, NMETHODS, METHODS...
 	head := make([]byte, 2)
@@ -133,11 +184,20 @@ func handleSOCKS5WithDial(conn net.Conn, app *App, dial func(context.Context, *t
 		return
 	}
 	addr := net.JoinHostPort(host, fmt.Sprintf("%d", port))
+	_ = conn.SetDeadline(time.Time{})
 
 	app.mu.Lock()
+	locked := app.locked
 	ts := app.tsServer
-	exitNode := app.config.ExitNode
+	exitNode := ""
+	if app.config != nil {
+		exitNode = app.config.ExitNode
+	}
 	app.mu.Unlock()
+	if locked {
+		writeSOCKSReply(conn, socksReplyNetworkUnreach)
+		return
+	}
 	if ts == nil && !allowDirectDial {
 		// tsnet not connected: report Network unreachable so the browser can guide
 		// the user to connect Tailscale rather than showing a generic failure.
@@ -166,6 +226,7 @@ func handleSOCKS5WithDial(conn net.Conn, app *App, dial func(context.Context, *t
 	if err := writeSOCKSReply(conn, socksReplySucceeded); err != nil {
 		return
 	}
+	_ = conn.SetDeadline(time.Time{})
 
 	// Relay both directions. Critically, when one direction reaches EOF we must
 	// half-close only the write side of its destination (TCP FIN) and keep the
@@ -291,6 +352,9 @@ func validateSOCKSTarget(host string, port uint16) (string, uint16, error) {
 }
 
 func writeSOCKSReply(w io.Writer, rep byte) error {
+	if conn, ok := w.(interface{ SetWriteDeadline(time.Time) error }); ok {
+		_ = conn.SetWriteDeadline(time.Now().Add(currentSOCKSHandshakeTimeout()))
+	}
 	_, err := w.Write([]byte{0x05, rep, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
 	return err
 }

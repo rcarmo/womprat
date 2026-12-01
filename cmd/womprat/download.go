@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -32,14 +35,25 @@ type downloadState struct {
 }
 
 var (
-	currentDownload  *downloadState
-	downloadStarting bool
-	downloadMu       sync.Mutex
+	currentDownload      *downloadState
+	downloadStarting     bool
+	activeDownload       *downloadState
+	activeDownloadApp    *App
+	activeDownloadCancel context.CancelFunc
+	activeDownloadDone   <-chan struct{}
+	downloadMu           sync.Mutex
 )
 
 // handleDownload initiates a file download using the same routing policy as the browser.
 func (a *App) handleDownload(w http.ResponseWriter, r *http.Request) {
 	if !requireGET(w, r) {
+		return
+	}
+	a.mu.Lock()
+	shuttingDown := a.shuttingDown
+	a.mu.Unlock()
+	if shuttingDown {
+		httpError(w, http.StatusServiceUnavailable, "Shutting down", "")
 		return
 	}
 	targetURL := r.URL.Query().Get("url")
@@ -91,13 +105,23 @@ func (a *App) handleDownload(w http.ResponseWriter, r *http.Request) {
 		Status:   "downloading",
 		Path:     savePath,
 	}
+	run, ok := a.registerActiveDownload(st)
+	if !ok {
+		downloadMu.Lock()
+		downloadStarting = false
+		downloadMu.Unlock()
+		setDownloadError(st, errAppShuttingDown)
+		httpError(w, http.StatusServiceUnavailable, "Shutting down", "")
+		return
+	}
+
 	downloadMu.Lock()
 	currentDownload = st
 	downloadStarting = false
 	reserved = false
 	downloadMu.Unlock()
 
-	go a.downloadToFile(parsed.String(), savePath, st, cookies)
+	go a.downloadToFileRegistered(parsed.String(), savePath, st, run, cookies)
 
 	writeJSON(w, http.StatusOK, map[string]string{
 		"status":   "started",
@@ -105,12 +129,86 @@ func (a *App) handleDownload(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+type activeDownloadRun struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+func (a *App) registerActiveDownload(st *downloadState) (*activeDownloadRun, bool) {
+	ctx, cancel := context.WithCancel(context.Background())
+	run := &activeDownloadRun{ctx: ctx, cancel: cancel, done: make(chan struct{})}
+
+	a.mu.Lock()
+	downloadMu.Lock()
+	if a.shuttingDown {
+		downloadMu.Unlock()
+		a.mu.Unlock()
+		cancel()
+		close(run.done)
+		return nil, false
+	}
+	activeDownload = st
+	activeDownloadApp = a
+	activeDownloadCancel = cancel
+	activeDownloadDone = run.done
+	downloadMu.Unlock()
+	a.mu.Unlock()
+	return run, true
+}
+
+func (a *App) cancelDownloadsAndWait(timeout time.Duration) {
+	downloadMu.Lock()
+	cancel := activeDownloadCancel
+	done := activeDownloadDone
+	owner := activeDownloadApp
+	downloadMu.Unlock()
+	if cancel == nil || done == nil || owner != a {
+		return
+	}
+	cancel()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+	}
+}
+
 func (a *App) downloadToFile(targetURL, savePath string, st *downloadState, cookies ...[]*http.Cookie) {
+	run, ok := a.registerActiveDownload(st)
+	if !ok {
+		setDownloadError(st, errAppShuttingDown)
+		return
+	}
+	a.downloadToFileRegistered(targetURL, savePath, st, run, cookies...)
+}
+
+func (a *App) downloadToFileRegistered(targetURL, savePath string, st *downloadState, run *activeDownloadRun, cookies ...[]*http.Cookie) {
+	defer func() {
+		run.cancel()
+		downloadMu.Lock()
+		if activeDownload == st {
+			activeDownload = nil
+			activeDownloadApp = nil
+			activeDownloadCancel = nil
+			activeDownloadDone = nil
+		}
+		downloadMu.Unlock()
+		close(run.done)
+	}()
+
 	transport := &http.Transport{
+		ResponseHeaderTimeout: 30 * time.Second,
+		DisableKeepAlives:     true,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			a.mu.Lock()
 			ts := a.tsServer
+			shuttingDown := a.shuttingDown
 			a.mu.Unlock()
+			if shuttingDown {
+				return nil, errAppShuttingDown
+			}
 			if ts == nil && !allowDirectDial {
 				return nil, fmt.Errorf("tailscale not connected")
 			}
@@ -123,9 +221,33 @@ func (a *App) downloadToFile(targetURL, savePath string, st *downloadState, cook
 		setDownloadError(st, err)
 		return
 	}
-	client := &http.Client{Transport: transport, Timeout: 5 * time.Minute, Jar: jar}
+	var client *http.Client
+	client = &http.Client{
+		Transport: transport,
+		Timeout:   5 * time.Minute,
+		Jar:       jar,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return fmt.Errorf("stopped after 10 redirects")
+			}
+			req.URL.Fragment = ""
+			req.URL.RawFragment = ""
+			if _, err := parseDownloadURL(req.URL.String()); err != nil {
+				return fmt.Errorf("invalid download redirect URL: %w", err)
+			}
+			if len(via) > 0 && !sameHTTPOrigin(via[len(via)-1].URL.String(), req.URL.String()) {
+				req.Header.Del("Cookie")
+				freshJar, err := cookiejar.New(nil)
+				if err != nil {
+					return fmt.Errorf("create redirect cookie jar: %w", err)
+				}
+				client.Jar = freshJar
+			}
+			return nil
+		},
+	}
 
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, targetURL, nil)
+	req, err := http.NewRequestWithContext(run.ctx, http.MethodGet, targetURL, nil)
 	if err != nil {
 		setDownloadError(st, err)
 		return
@@ -135,7 +257,11 @@ func (a *App) downloadToFile(targetURL, savePath string, st *downloadState, cook
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		setDownloadError(st, err)
+		if certificateErr := downloadCertificateError(err); certificateErr != nil {
+			setDownloadError(st, certificateErr)
+		} else {
+			setDownloadError(st, err)
+		}
 		return
 	}
 	defer resp.Body.Close()
@@ -194,6 +320,23 @@ func (a *App) downloadToFile(targetURL, savePath string, st *downloadState, cook
 			return
 		}
 	}
+}
+
+func downloadCertificateError(err error) error {
+	var tlsVerification *tls.CertificateVerificationError
+	var unknownAuthority x509.UnknownAuthorityError
+	var hostname x509.HostnameError
+	var invalid x509.CertificateInvalidError
+	if !errors.As(err, &tlsVerification) &&
+		!errors.As(err, &unknownAuthority) &&
+		!errors.As(err, &hostname) &&
+		!errors.As(err, &invalid) {
+		return nil
+	}
+	if errors.As(err, &unknownAuthority) {
+		return fmt.Errorf("managed download TLS certificate verification failed: %w; browser-tab Proceed anyway exceptions do not apply to managed downloads; install the issuing CA in the OS trust store", err)
+	}
+	return fmt.Errorf("managed download TLS certificate verification failed: %w; browser-tab Proceed anyway exceptions do not apply to managed downloads", err)
 }
 
 func cookiesForDownloadURL(target *url.URL, cookies []*http.Cookie) []*http.Cookie {

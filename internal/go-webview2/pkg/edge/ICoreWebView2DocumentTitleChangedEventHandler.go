@@ -1,4 +1,8 @@
+//go:build windows
+
 package edge
+
+import "unsafe"
 
 type iCoreWebView2DocumentTitleChangedEventHandlerVtbl struct {
 	_IUnknownVtbl
@@ -15,8 +19,10 @@ type iCoreWebView2DocumentTitleChangedEventHandlerImpl interface {
 	DocumentTitleChanged(sender *ICoreWebView2) uintptr
 }
 
+var handlerDocumentTitleIID = NewGUID("{f5f2b923-953e-4042-9f95-f3a118e1afd4}")
+
 func documentTitleQueryInterface(this *ICoreWebView2DocumentTitleChangedEventHandler, refiid, object uintptr) uintptr {
-	return this.impl.QueryInterface(refiid, object)
+	return callbackQueryInterface(uintptr(unsafe.Pointer(this)), refiid, object, handlerDocumentTitleIID, this.impl.AddRef)
 }
 func documentTitleAddRef(this *ICoreWebView2DocumentTitleChangedEventHandler) uintptr {
 	return this.impl.AddRef()

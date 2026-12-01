@@ -79,9 +79,7 @@ func (a *App) handleSSHWebSocketFull(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Accept WebSocket
-	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-		InsecureSkipVerify: true,
-	})
+	conn, err := acceptLocalWebSocket(w, r)
 	if err != nil {
 		log.Printf("websocket accept: %v", err)
 		return

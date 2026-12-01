@@ -137,56 +137,83 @@ func (e *Chromium) Embed(hwnd uintptr) bool {
 }
 
 func (e *Chromium) Navigate(url string) {
-	_, _, _ = e.webview.vtbl.Navigate.Call(
+	if e == nil || e.webview == nil {
+		return
+	}
+	hr, _, _ := e.webview.vtbl.Navigate.Call(
 		uintptr(unsafe.Pointer(e.webview)),
 		uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(url))),
 	)
+	if hresultFailed(hr) {
+		log.Printf("Navigate failed: %v", hresultError("Navigate", hr))
+	}
 }
 
 // GoBack navigates the WebView back in its session history using the native
 // WebView2 navigation stack (more reliable than evaluating history.back()).
 func (e *Chromium) GoBack() {
-	_, _, _ = e.webview.vtbl.GoBack.Call(uintptr(unsafe.Pointer(e.webview)))
+	if e == nil || e.webview == nil {
+		return
+	}
+	hr, _, _ := e.webview.vtbl.GoBack.Call(uintptr(unsafe.Pointer(e.webview)))
+	if hresultFailed(hr) {
+		log.Printf("GoBack failed: %v", hresultError("GoBack", hr))
+	}
 }
 
 // GoForward navigates the WebView forward in its session history.
 func (e *Chromium) GoForward() {
-	_, _, _ = e.webview.vtbl.GoForward.Call(uintptr(unsafe.Pointer(e.webview)))
+	if e == nil || e.webview == nil {
+		return
+	}
+	hr, _, _ := e.webview.vtbl.GoForward.Call(uintptr(unsafe.Pointer(e.webview)))
+	if hresultFailed(hr) {
+		log.Printf("GoForward failed: %v", hresultError("GoForward", hr))
+	}
 }
 
 // Reload uses WebView2's native operation so reload also works on
 // browser-generated error pages and cannot be blocked by page script policy.
 func (e *Chromium) Reload() {
-	if e.webview == nil {
+	if e == nil || e.webview == nil {
 		return
 	}
-	_, _, _ = e.webview.vtbl.Reload.Call(uintptr(unsafe.Pointer(e.webview)))
+	hr, _, _ := e.webview.vtbl.Reload.Call(uintptr(unsafe.Pointer(e.webview)))
+	if hresultFailed(hr) {
+		log.Printf("Reload failed: %v", hresultError("Reload", hr))
+	}
 }
 
 // CanGoBack reports whether back navigation is currently available.
 func (e *Chromium) CanGoBack() bool {
-	var can int32
-	r, _, _ := e.webview.vtbl.GetCanGoBack.Call(
-		uintptr(unsafe.Pointer(e.webview)),
-		uintptr(unsafe.Pointer(&can)),
-	)
-	if r != 0 {
+	if e == nil || e.webview == nil {
 		return false
 	}
-	return can != 0
+	var raw int32
+	hr, _, _ := e.webview.vtbl.GetCanGoBack.Call(
+		uintptr(unsafe.Pointer(e.webview)),
+		uintptr(unsafe.Pointer(&raw)),
+	)
+	if hresultFailed(hr) {
+		return false
+	}
+	return raw != 0
 }
 
 // CanGoForward reports whether forward navigation is currently available.
 func (e *Chromium) CanGoForward() bool {
-	var can int32
-	r, _, _ := e.webview.vtbl.GetCanGoForward.Call(
-		uintptr(unsafe.Pointer(e.webview)),
-		uintptr(unsafe.Pointer(&can)),
-	)
-	if r != 0 {
+	if e == nil || e.webview == nil {
 		return false
 	}
-	return can != 0
+	var raw int32
+	hr, _, _ := e.webview.vtbl.GetCanGoForward.Call(
+		uintptr(unsafe.Pointer(e.webview)),
+		uintptr(unsafe.Pointer(&raw)),
+	)
+	if hresultFailed(hr) {
+		return false
+	}
+	return raw != 0
 }
 
 // GetSource returns the WebView's current document URL. Unlike the URL we pass
@@ -197,31 +224,42 @@ func (e *Chromium) GetSource() string {
 		return ""
 	}
 	var ptr *uint16
-	_, _, _ = e.webview.vtbl.GetSource.Call(
+	hr, _, _ := e.webview.vtbl.GetSource.Call(
 		uintptr(unsafe.Pointer(e.webview)),
 		uintptr(unsafe.Pointer(&ptr)),
 	)
-	if ptr == nil {
+	if hresultFailed(hr) || ptr == nil {
 		return ""
 	}
-	s := w32.Utf16PtrToString(ptr)
-	windows.CoTaskMemFree(unsafe.Pointer(ptr))
-	return s
+	defer windows.CoTaskMemFree(unsafe.Pointer(ptr))
+	return w32.Utf16PtrToString(ptr)
 }
 
 func (e *Chromium) NavigateToString(htmlContent string) {
-	_, _, _ = e.webview.vtbl.NavigateToString.Call(
+	if e == nil || e.webview == nil {
+		return
+	}
+	hr, _, _ := e.webview.vtbl.NavigateToString.Call(
 		uintptr(unsafe.Pointer(e.webview)),
 		uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(htmlContent))),
 	)
+	if hresultFailed(hr) {
+		log.Printf("NavigateToString failed: %v", hresultError("NavigateToString", hr))
+	}
 }
 
 func (e *Chromium) Init(script string) {
-	_, _, _ = e.webview.vtbl.AddScriptToExecuteOnDocumentCreated.Call(
+	if e == nil || e.webview == nil {
+		return
+	}
+	hr, _, _ := e.webview.vtbl.AddScriptToExecuteOnDocumentCreated.Call(
 		uintptr(unsafe.Pointer(e.webview)),
 		uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(script))),
 		0,
 	)
+	if hresultFailed(hr) {
+		log.Printf("AddScriptToExecuteOnDocumentCreated failed: %v", hresultError("AddScriptToExecuteOnDocumentCreated", hr))
+	}
 }
 
 func (e *Chromium) Eval(script string) {
@@ -230,15 +268,18 @@ func (e *Chromium) Eval(script string) {
 		log.Printf("Invalid script: %v", err)
 		return
 	}
-	if e.webview == nil {
+	if e == nil || e.webview == nil {
 		return
 	}
 
-	_, _, _ = e.webview.vtbl.ExecuteScript.Call(
+	hr, _, _ := e.webview.vtbl.ExecuteScript.Call(
 		uintptr(unsafe.Pointer(e.webview)),
 		uintptr(unsafe.Pointer(_script)),
 		0,
 	)
+	if hresultFailed(hr) {
+		log.Printf("ExecuteScript failed: %v", hresultError("ExecuteScript", hr))
+	}
 }
 
 func (e *Chromium) Show() error {
@@ -249,8 +290,12 @@ func (e *Chromium) Hide() error {
 	return e.controller.PutIsVisible(false)
 }
 
-func (e *Chromium) QueryInterface(_, _ uintptr) uintptr {
-	return 0
+func (e *Chromium) QueryInterface(_, object uintptr) uintptr {
+	if object == 0 {
+		return uintptr(windows.E_POINTER)
+	}
+	*(*uintptr)(comPointer(object)) = 0
+	return uintptr(windows.E_NOINTERFACE)
 }
 
 func (e *Chromium) AddRef() uintptr {
@@ -306,21 +351,30 @@ func (e *Chromium) CreateCoreWebView2ControllerCompleted(res uintptr, controller
 	_, _, _ = e.webview.vtbl.AddRef.Call(
 		uintptr(unsafe.Pointer(e.webview)),
 	)
-	_, _, _ = e.webview.vtbl.AddWebMessageReceived.Call(
+	hr, _, _ = e.webview.vtbl.AddWebMessageReceived.Call(
 		uintptr(unsafe.Pointer(e.webview)),
 		uintptr(unsafe.Pointer(e.webMessageReceived)),
 		uintptr(unsafe.Pointer(&token)),
 	)
-	_, _, _ = e.webview.vtbl.AddPermissionRequested.Call(
+	if hresultFailed(hr) {
+		log.Printf("Register WebMessageReceived handler failed: %v", hresultError("AddWebMessageReceived", hr))
+	}
+	hr, _, _ = e.webview.vtbl.AddPermissionRequested.Call(
 		uintptr(unsafe.Pointer(e.webview)),
 		uintptr(unsafe.Pointer(e.permissionRequested)),
 		uintptr(unsafe.Pointer(&token)),
 	)
-	_, _, _ = e.webview.vtbl.AddWebResourceRequested.Call(
+	if hresultFailed(hr) {
+		log.Printf("Register PermissionRequested handler failed: %v", hresultError("AddPermissionRequested", hr))
+	}
+	hr, _, _ = e.webview.vtbl.AddWebResourceRequested.Call(
 		uintptr(unsafe.Pointer(e.webview)),
 		uintptr(unsafe.Pointer(e.webResourceRequested)),
 		uintptr(unsafe.Pointer(&token)),
 	)
+	if hresultFailed(hr) {
+		log.Printf("Register WebResourceRequested handler failed: %v", hresultError("AddWebResourceRequested", hr))
+	}
 	hr, _, _ = e.webview.vtbl.AddNavigationCompleted.Call(
 		uintptr(unsafe.Pointer(e.webview)),
 		uintptr(unsafe.Pointer(e.navigationCompleted)),
@@ -423,10 +477,13 @@ func (e *Chromium) MessageReceived(sender *ICoreWebView2, args *iCoreWebView2Web
 	if e.MessageCallback != nil {
 		e.MessageCallback(w32.Utf16PtrToString(message))
 	}
-	_, _, _ = sender.vtbl.PostWebMessageAsString.Call(
+	hr, _, _ = sender.vtbl.PostWebMessageAsString.Call(
 		uintptr(unsafe.Pointer(sender)),
 		uintptr(unsafe.Pointer(message)),
 	)
+	if hresultFailed(hr) {
+		log.Printf("PostWebMessageAsString failed: %v", hresultError("PostWebMessageAsString", hr))
+	}
 	return 0
 }
 
@@ -457,10 +514,13 @@ func (e *Chromium) PermissionRequested(_ *ICoreWebView2, args *iCoreWebView2Perm
 			result = CoreWebView2PermissionStateDefault
 		}
 	}
-	_, _, _ = args.vtbl.PutState.Call(
+	hr, _, _ = args.vtbl.PutState.Call(
 		uintptr(unsafe.Pointer(args)),
 		uintptr(result),
 	)
+	if hresultFailed(hr) {
+		log.Printf("Put permission state failed: %v", hresultError("PutState", hr))
+	}
 	return 0
 }
 

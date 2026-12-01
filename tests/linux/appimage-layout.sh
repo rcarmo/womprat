@@ -27,6 +27,10 @@ set -euo pipefail
 [[ $(id -u) != 0 && $# == 2 && $1 == 'argument with spaces' && $2 == '--flag' ]]
 [[ $APPDIR == "$(readlink -f /opt)/womprat" && -r /opt/womprat/sentinel ]]
 [[ $(cat /opt/womprat/sentinel) == 'layout sentinel' ]]
+if [[ -n ${EXPECTED_CA_FILE:-} ]];then
+ [[ -f /opt/womprat/etc/ca-bundle.crt && -r /opt/womprat/etc/ca-bundle.crt ]]
+ cmp -s /opt/womprat/etc/ca-bundle.crt "$EXPECTED_CA_FILE"
+fi
 printf 'PASS AppRun reached payload exactly once as normal user\n'
 STUB
 chmod +x "$fixture/app/AppRun" "$fixture/app/usr/bin/womprat"
@@ -42,3 +46,21 @@ for layout in directory absolute-symlink relative-symlink;do
  [[ $(readlink -f /opt) == "$before" && ! -e /opt/womprat ]]
  printf 'PASS AppRun %s layout: no host mount or recursion\n' "$layout"
 done
+# Adding the packaged baseline enables host CA selection. A custom regular file
+# must overlay the mounted AppDir without changing either host-side file.
+mkdir -p "$fixture/app/etc"
+printf 'packaged CA sentinel\n' > "$fixture/app/etc/ca-bundle.crt"
+printf 'custom host CA sentinel\n' > "$fixture/host-ca.crt"
+timeout --kill-after=2 15 runuser -u "$user" -- env SSL_CERT_FILE="$fixture/host-ca.crt" EXPECTED_CA_FILE="$fixture/host-ca.crt" "$fixture/app/AppRun" 'argument with spaces' --flag
+[[ $(cat "$fixture/host-ca.crt") == 'custom host CA sentinel' && $(cat "$fixture/app/etc/ca-bundle.crt") == 'packaged CA sentinel' ]]
+# A directory is readable but is not a valid file bind. It must be ignored in
+# favor of the same system candidate selection used by AppRun, or packaged CA.
+mkdir -p "$fixture/ca-directory"
+expected_ca_file="$fixture/app/etc/ca-bundle.crt"
+for candidate in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/ca-bundle.pem /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.crt;do
+ [[ -f "$candidate" && -r "$candidate" ]] || continue
+ expected_ca_file=$candidate;break
+done
+timeout --kill-after=2 15 runuser -u "$user" -- env SSL_CERT_FILE="$fixture/ca-directory" EXPECTED_CA_FILE="$expected_ca_file" "$fixture/app/AppRun" 'argument with spaces' --flag
+[[ -d "$fixture/ca-directory" && $(cat "$fixture/app/etc/ca-bundle.crt") == 'packaged CA sentinel' ]]
+printf 'PASS AppRun CA overlay accepts files and ignores directories\n'

@@ -36,8 +36,13 @@ cp "$stage/womprat-unmodified" "$appdir/usr/bin/womprat"
 cp /usr/bin/xdg-dbus-proxy "$appdir/usr/bin/xdg-dbus-proxy"
 cp -a /usr/lib/x86_64-linux-gnu/webkit2gtk-4.1 "$appdir/usr/lib/"
 cp -a /usr/lib/x86_64-linux-gnu/gstreamer-1.0 "$appdir/usr/lib/"
+mkdir -p "$appdir/usr/lib/gio"
+cp -a /usr/lib/x86_64-linux-gnu/gio/modules "$appdir/usr/lib/gio/"
+[[ -f "$appdir/usr/lib/gio/modules/libgiognutls.so" ]]
 mkdir -p "$appdir/usr/libexec/gstreamer-1.0"
 cp /usr/lib/x86_64-linux-gnu/gstreamer1.0/gstreamer-1.0/gst-plugin-scanner "$appdir/usr/libexec/gstreamer-1.0/"
+mkdir -p "$appdir/etc"
+cp -L /etc/ssl/certs/ca-certificates.crt "$appdir/etc/ca-bundle.crt"
 # linuxdeploy intentionally excludes several system libraries. Bundle portable
 # dependencies of every helper/plugin too; leave glibc and graphics drivers to
 # the host. Fedora 44 checks expose any remaining missing dependency.
@@ -73,6 +78,7 @@ done < <(go list -m -f '{{.Dir}}' all)
 # fixed process-directory string without changing ELF offsets or code. The
 # replacement resolves in the launcher's private mount namespace.
 bun scripts/relocate-webkit.mjs "$appdir/usr/lib/libwebkit2gtk-4.1.so.0"
+bun scripts/relocate-webkit.mjs --gnutls "$appdir/usr/lib/libgnutls.so.30"
 rm -f "$appdir/AppRun"
 cp scripts/appimage-apprun.sh "$appdir/AppRun"
 chmod +x "$appdir/AppRun"

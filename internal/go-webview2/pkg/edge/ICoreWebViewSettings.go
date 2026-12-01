@@ -1,3 +1,5 @@
+//go:build windows
+
 package edge
 
 import (
@@ -9,38 +11,47 @@ import (
 // ICoreWebviewSettings is the merged settings class
 
 type _ICoreWebViewSettingsVtbl struct {
-	_IUnknownVtbl
-	GetIsScriptEnabled                  ComProc
-	PutIsScriptEnabled                  ComProc
-	GetIsWebMessageEnabled              ComProc
-	PutIsWebMessageEnabled              ComProc
-	GetAreDefaultScriptDialogsEnabled   ComProc
-	PutAreDefaultScriptDialogsEnabled   ComProc
-	GetIsStatusBarEnabled               ComProc
-	PutIsStatusBarEnabled               ComProc
-	GetAreDevToolsEnabled               ComProc
-	PutAreDevToolsEnabled               ComProc
-	GetAreDefaultContextMenusEnabled    ComProc
-	PutAreDefaultContextMenusEnabled    ComProc
-	GetAreHostObjectsAllowed            ComProc
-	PutAreHostObjectsAllowed            ComProc
-	GetIsZoomControlEnabled             ComProc
-	PutIsZoomControlEnabled             ComProc
-	GetIsBuiltInErrorPageEnabled        ComProc
-	PutIsBuiltInErrorPageEnabled        ComProc
-	GetUserAgent                        ComProc
-	PutUserAgent                        ComProc
+	_ICoreWebView2SettingsVtbl
+}
+
+type iCoreWebView2Settings2Vtbl struct {
+	_ICoreWebViewSettingsVtbl
+	GetUserAgent ComProc
+	PutUserAgent ComProc
+}
+type iCoreWebView2Settings3Vtbl struct {
+	iCoreWebView2Settings2Vtbl
 	GetAreBrowserAcceleratorKeysEnabled ComProc
 	PutAreBrowserAcceleratorKeysEnabled ComProc
-	GetIsPasswordAutosaveEnabled        ComProc
-	PutIsPasswordAutosaveEnabled        ComProc
-	GetIsGeneralAutofillEnabled         ComProc
-	PutIsGeneralAutofillEnabled         ComProc
-	GetIsPinchZoomEnabled               ComProc
-	PutIsPinchZoomEnabled               ComProc
-	GetIsSwipeNavigationEnabled         ComProc
-	PutIsSwipeNavigationEnabled         ComProc
 }
+type iCoreWebView2Settings4Vtbl struct {
+	iCoreWebView2Settings3Vtbl
+	GetArePasswordAutosaveEnabled ComProc
+	PutArePasswordAutosaveEnabled ComProc
+	GetIsGeneralAutofillEnabled   ComProc
+	PutIsGeneralAutofillEnabled   ComProc
+}
+type iCoreWebView2Settings5Vtbl struct {
+	iCoreWebView2Settings4Vtbl
+	GetIsPinchZoomEnabled ComProc
+	PutIsPinchZoomEnabled ComProc
+}
+type iCoreWebView2Settings6Vtbl struct {
+	iCoreWebView2Settings5Vtbl
+	GetIsSwipeNavigationEnabled ComProc
+	PutIsSwipeNavigationEnabled ComProc
+}
+type iCoreWebView2Settings2 struct{ vtbl *iCoreWebView2Settings2Vtbl }
+type iCoreWebView2Settings3 struct{ vtbl *iCoreWebView2Settings3Vtbl }
+type iCoreWebView2Settings5 struct{ vtbl *iCoreWebView2Settings5Vtbl }
+type iCoreWebView2Settings6 struct{ vtbl *iCoreWebView2Settings6Vtbl }
+
+var (
+	iidCoreWebView2Settings2 = NewGUID("{ee9a0f68-f46c-4e32-ac23-ef8cac224d2a}")
+	iidCoreWebView2Settings3 = NewGUID("{fdb5ab74-af33-4854-84f0-0a631deb5eba}")
+	iidCoreWebView2Settings5 = NewGUID("{183e7052-1d03-43a0-ab99-98e043b66b39}")
+	iidCoreWebView2Settings6 = NewGUID("{11cb3acd-9bc8-43b8-83bf-f40753714f87}")
+)
 
 type ICoreWebViewSettings struct {
 	vtbl *_ICoreWebViewSettingsVtbl
@@ -52,345 +63,354 @@ func (i *ICoreWebViewSettings) AddRef() uintptr {
 }
 
 func (i *ICoreWebViewSettings) GetIsScriptEnabled() (bool, error) {
-	var err error
-	var isScriptEnabled bool
-	_, _, err = i.vtbl.GetIsScriptEnabled.Call(
+	var isScriptEnabled int32
+	hr, _, _ := i.vtbl.GetIsScriptEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(unsafe.Pointer(&isScriptEnabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return false, err
+	if hresultFailed(hr) {
+		return false, hresultError("GetIsScriptEnabled", hr)
 	}
-	return isScriptEnabled, nil
+	return isScriptEnabled != 0, nil
 }
 
 func (i *ICoreWebViewSettings) PutIsScriptEnabled(isScriptEnabled bool) error {
-	var err error
 
-	_, _, err = i.vtbl.PutIsScriptEnabled.Call(
+	hr, _, _ := i.vtbl.PutIsScriptEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(boolToInt(isScriptEnabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return err
+	if hresultFailed(hr) {
+		return hresultError("PutIsScriptEnabled", hr)
 	}
 	return nil
 }
 
 func (i *ICoreWebViewSettings) GetIsWebMessageEnabled() (bool, error) {
-	var err error
-	var isWebMessageEnabled bool
-	_, _, err = i.vtbl.GetIsWebMessageEnabled.Call(
+	var isWebMessageEnabled int32
+	hr, _, _ := i.vtbl.GetIsWebMessageEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(unsafe.Pointer(&isWebMessageEnabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return false, err
+	if hresultFailed(hr) {
+		return false, hresultError("GetIsWebMessageEnabled", hr)
 	}
-	return isWebMessageEnabled, nil
+	return isWebMessageEnabled != 0, nil
 }
 
 func (i *ICoreWebViewSettings) PutIsWebMessageEnabled(isWebMessageEnabled bool) error {
-	var err error
 
-	_, _, err = i.vtbl.PutIsWebMessageEnabled.Call(
+	hr, _, _ := i.vtbl.PutIsWebMessageEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(boolToInt(isWebMessageEnabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return err
+	if hresultFailed(hr) {
+		return hresultError("PutIsWebMessageEnabled", hr)
 	}
 	return nil
 }
 
 func (i *ICoreWebViewSettings) GetAreDefaultScriptDialogsEnabled() (bool, error) {
-	var err error
-	var areDefaultScriptDialogsEnabled bool
-	_, _, err = i.vtbl.GetAreDefaultScriptDialogsEnabled.Call(
+	var areDefaultScriptDialogsEnabled int32
+	hr, _, _ := i.vtbl.GetAreDefaultScriptDialogsEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(unsafe.Pointer(&areDefaultScriptDialogsEnabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return false, err
+	if hresultFailed(hr) {
+		return false, hresultError("GetAreDefaultScriptDialogsEnabled", hr)
 	}
-	return areDefaultScriptDialogsEnabled, nil
+	return areDefaultScriptDialogsEnabled != 0, nil
 }
 
 func (i *ICoreWebViewSettings) PutAreDefaultScriptDialogsEnabled(areDefaultScriptDialogsEnabled bool) error {
-	var err error
 
-	_, _, err = i.vtbl.PutAreDefaultScriptDialogsEnabled.Call(
+	hr, _, _ := i.vtbl.PutAreDefaultScriptDialogsEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(boolToInt(areDefaultScriptDialogsEnabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return err
+	if hresultFailed(hr) {
+		return hresultError("PutAreDefaultScriptDialogsEnabled", hr)
 	}
 	return nil
 }
 
 func (i *ICoreWebViewSettings) GetIsStatusBarEnabled() (bool, error) {
-	var err error
-	var isStatusBarEnabled bool
-	_, _, err = i.vtbl.GetIsStatusBarEnabled.Call(
+	var isStatusBarEnabled int32
+	hr, _, _ := i.vtbl.GetIsStatusBarEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(unsafe.Pointer(&isStatusBarEnabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return false, err
+	if hresultFailed(hr) {
+		return false, hresultError("GetIsStatusBarEnabled", hr)
 	}
-	return isStatusBarEnabled, nil
+	return isStatusBarEnabled != 0, nil
 }
 
 func (i *ICoreWebViewSettings) PutIsStatusBarEnabled(isStatusBarEnabled bool) error {
-	var err error
 
-	_, _, err = i.vtbl.PutIsStatusBarEnabled.Call(
+	hr, _, _ := i.vtbl.PutIsStatusBarEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(boolToInt(isStatusBarEnabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return err
+	if hresultFailed(hr) {
+		return hresultError("PutIsStatusBarEnabled", hr)
 	}
 	return nil
 }
 
 func (i *ICoreWebViewSettings) GetAreDevToolsEnabled() (bool, error) {
-	var err error
-	var areDevToolsEnabled bool
-	_, _, err = i.vtbl.GetAreDevToolsEnabled.Call(
+	var areDevToolsEnabled int32
+	hr, _, _ := i.vtbl.GetAreDevToolsEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(unsafe.Pointer(&areDevToolsEnabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return false, err
+	if hresultFailed(hr) {
+		return false, hresultError("GetAreDevToolsEnabled", hr)
 	}
-	return areDevToolsEnabled, nil
+	return areDevToolsEnabled != 0, nil
 }
 
 func (i *ICoreWebViewSettings) PutAreDevToolsEnabled(areDevToolsEnabled bool) error {
-	var err error
-	_, _, err = i.vtbl.PutAreDevToolsEnabled.Call(
+	hr, _, _ := i.vtbl.PutAreDevToolsEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(boolToInt(areDevToolsEnabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return err
+	if hresultFailed(hr) {
+		return hresultError("PutAreDevToolsEnabled", hr)
 	}
 	return nil
 }
 
 func (i *ICoreWebViewSettings) GetAreDefaultContextMenusEnabled() (bool, error) {
-	var err error
-	var enabled bool
-	_, _, err = i.vtbl.GetAreDefaultContextMenusEnabled.Call(
+	var enabled int32
+	hr, _, _ := i.vtbl.GetAreDefaultContextMenusEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(unsafe.Pointer(&enabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return false, err
+	if hresultFailed(hr) {
+		return false, hresultError("GetAreDefaultContextMenusEnabled", hr)
 	}
-	return enabled, nil
+	return enabled != 0, nil
 }
 
 func (i *ICoreWebViewSettings) PutAreDefaultContextMenusEnabled(enabled bool) error {
-	var err error
-	_, _, err = i.vtbl.PutAreDefaultContextMenusEnabled.Call(
+	hr, _, _ := i.vtbl.PutAreDefaultContextMenusEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(boolToInt(enabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return err
+	if hresultFailed(hr) {
+		return hresultError("PutAreDefaultContextMenusEnabled", hr)
 	}
 	return nil
 }
 
 func (i *ICoreWebViewSettings) GetAreHostObjectsAllowed() (bool, error) {
-	var err error
-	var allowed bool
-	_, _, err = i.vtbl.GetAreHostObjectsAllowed.Call(
+	var allowed int32
+	hr, _, _ := i.vtbl.GetAreHostObjectsAllowed.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(unsafe.Pointer(&allowed)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return false, err
+	if hresultFailed(hr) {
+		return false, hresultError("GetAreHostObjectsAllowed", hr)
 	}
-	return allowed, nil
+	return allowed != 0, nil
 }
 
 func (i *ICoreWebViewSettings) PutAreHostObjectsAllowed(allowed bool) error {
-	var err error
 
-	_, _, err = i.vtbl.PutAreHostObjectsAllowed.Call(
+	hr, _, _ := i.vtbl.PutAreHostObjectsAllowed.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(boolToInt(allowed)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return err
+	if hresultFailed(hr) {
+		return hresultError("PutAreHostObjectsAllowed", hr)
 	}
 	return nil
 }
 
 func (i *ICoreWebViewSettings) GetIsZoomControlEnabled() (bool, error) {
-	var err error
-	var enabled bool
-	_, _, err = i.vtbl.GetIsZoomControlEnabled.Call(
+	var enabled int32
+	hr, _, _ := i.vtbl.GetIsZoomControlEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(unsafe.Pointer(&enabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return false, err
+	if hresultFailed(hr) {
+		return false, hresultError("GetIsZoomControlEnabled", hr)
 	}
-	return enabled, nil
+	return enabled != 0, nil
 }
 
 func (i *ICoreWebViewSettings) PutIsZoomControlEnabled(enabled bool) error {
-	var err error
 
-	_, _, err = i.vtbl.PutIsZoomControlEnabled.Call(
+	hr, _, _ := i.vtbl.PutIsZoomControlEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(boolToInt(enabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return err
+	if hresultFailed(hr) {
+		return hresultError("PutIsZoomControlEnabled", hr)
 	}
 	return nil
 }
 
 func (i *ICoreWebViewSettings) GetIsBuiltInErrorPageEnabled() (bool, error) {
-	var err error
-	var enabled bool
-	_, _, err = i.vtbl.GetIsBuiltInErrorPageEnabled.Call(
+	var enabled int32
+	hr, _, _ := i.vtbl.GetIsBuiltInErrorPageEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(unsafe.Pointer(&enabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return false, err
+	if hresultFailed(hr) {
+		return false, hresultError("GetIsBuiltInErrorPageEnabled", hr)
 	}
-	return enabled, nil
+	return enabled != 0, nil
 }
 
 func (i *ICoreWebViewSettings) PutIsBuiltInErrorPageEnabled(enabled bool) error {
-	var err error
 
-	_, _, err = i.vtbl.PutIsBuiltInErrorPageEnabled.Call(
+	hr, _, _ := i.vtbl.PutIsBuiltInErrorPageEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(boolToInt(enabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return err
+	if hresultFailed(hr) {
+		return hresultError("PutIsBuiltInErrorPageEnabled", hr)
 	}
 	return nil
+}
+
+func querySettings2(i *ICoreWebViewSettings) (*iCoreWebView2Settings2, error) {
+	var ext *iCoreWebView2Settings2
+	hr, _, _ := i.vtbl.QueryInterface.Call(uintptr(unsafe.Pointer(i)), uintptr(unsafe.Pointer(iidCoreWebView2Settings2)), uintptr(unsafe.Pointer(&ext)))
+	if hresultFailed(hr) || ext == nil {
+		return nil, hresultError("QueryInterface ICoreWebView2Settings2", hr)
+	}
+	return ext, nil
+}
+func querySettings3(i *ICoreWebViewSettings) (*iCoreWebView2Settings3, error) {
+	var ext *iCoreWebView2Settings3
+	hr, _, _ := i.vtbl.QueryInterface.Call(uintptr(unsafe.Pointer(i)), uintptr(unsafe.Pointer(iidCoreWebView2Settings3)), uintptr(unsafe.Pointer(&ext)))
+	if hresultFailed(hr) || ext == nil {
+		return nil, hresultError("QueryInterface ICoreWebView2Settings3", hr)
+	}
+	return ext, nil
+}
+func querySettings5(i *ICoreWebViewSettings) (*iCoreWebView2Settings5, error) {
+	var ext *iCoreWebView2Settings5
+	hr, _, _ := i.vtbl.QueryInterface.Call(uintptr(unsafe.Pointer(i)), uintptr(unsafe.Pointer(iidCoreWebView2Settings5)), uintptr(unsafe.Pointer(&ext)))
+	if hresultFailed(hr) || ext == nil {
+		return nil, hresultError("QueryInterface ICoreWebView2Settings5", hr)
+	}
+	return ext, nil
+}
+func querySettings6(i *ICoreWebViewSettings) (*iCoreWebView2Settings6, error) {
+	var ext *iCoreWebView2Settings6
+	hr, _, _ := i.vtbl.QueryInterface.Call(uintptr(unsafe.Pointer(i)), uintptr(unsafe.Pointer(iidCoreWebView2Settings6)), uintptr(unsafe.Pointer(&ext)))
+	if hresultFailed(hr) || ext == nil {
+		return nil, hresultError("QueryInterface ICoreWebView2Settings6", hr)
+	}
+	return ext, nil
 }
 
 func (i *ICoreWebViewSettings) GetUserAgent() (string, error) {
-	var err error
-	// Create *uint16 to hold result
-	var _userAgent *uint16
-	_, _, err = i.vtbl.GetUserAgent.Call(
-		uintptr(unsafe.Pointer(i)),
-		uintptr(unsafe.Pointer(_userAgent)),
-	)
-	if err != windows.ERROR_SUCCESS {
+	ext, err := querySettings2(i)
+	if err != nil {
 		return "", err
-	} // Get result and cleanup
-	userAgent := windows.UTF16PtrToString(_userAgent)
-	windows.CoTaskMemFree(unsafe.Pointer(_userAgent))
-	return userAgent, nil
+	}
+	defer ext.vtbl.Release.Call(uintptr(unsafe.Pointer(ext)))
+	var value *uint16
+	hr, _, _ := ext.vtbl.GetUserAgent.Call(uintptr(unsafe.Pointer(ext)), uintptr(unsafe.Pointer(&value)))
+	if hresultFailed(hr) || value == nil {
+		return "", hresultError("GetUserAgent", hr)
+	}
+	defer windows.CoTaskMemFree(unsafe.Pointer(value))
+	return windows.UTF16PtrToString(value), nil
 }
-
-func (i *ICoreWebViewSettings) PutUserAgent(userAgent string) error {
-	var err error
-	// Convert string 'userAgent' to *uint16
-	_userAgent, err := windows.UTF16PtrFromString(userAgent)
+func (i *ICoreWebViewSettings) PutUserAgent(value string) error {
+	ptr, err := windows.UTF16PtrFromString(value)
 	if err != nil {
 		return err
 	}
-
-	_, _, err = i.vtbl.PutUserAgent.Call(
-		uintptr(unsafe.Pointer(i)),
-		uintptr(unsafe.Pointer(_userAgent)),
-	)
-	if err != windows.ERROR_SUCCESS {
+	ext, err := querySettings2(i)
+	if err != nil {
 		return err
+	}
+	defer ext.vtbl.Release.Call(uintptr(unsafe.Pointer(ext)))
+	hr, _, _ := ext.vtbl.PutUserAgent.Call(uintptr(unsafe.Pointer(ext)), uintptr(unsafe.Pointer(ptr)))
+	if hresultFailed(hr) {
+		return hresultError("PutUserAgent", hr)
 	}
 	return nil
 }
-
 func (i *ICoreWebViewSettings) GetAreBrowserAcceleratorKeysEnabled() (bool, error) {
-	var err error
-	var enabled bool
-	_, _, err = i.vtbl.GetAreBrowserAcceleratorKeysEnabled.Call(
-		uintptr(unsafe.Pointer(i)),
-		uintptr(unsafe.Pointer(&enabled)),
-	)
-	if err != windows.ERROR_SUCCESS {
+	ext, err := querySettings3(i)
+	if err != nil {
 		return false, err
 	}
-	return enabled, nil
+	defer ext.vtbl.Release.Call(uintptr(unsafe.Pointer(ext)))
+	var value int32
+	hr, _, _ := ext.vtbl.GetAreBrowserAcceleratorKeysEnabled.Call(uintptr(unsafe.Pointer(ext)), uintptr(unsafe.Pointer(&value)))
+	if hresultFailed(hr) {
+		return false, hresultError("GetAreBrowserAcceleratorKeysEnabled", hr)
+	}
+	return value != 0, nil
 }
-
-func (i *ICoreWebViewSettings) PutAreBrowserAcceleratorKeysEnabled(enabled bool) error {
-	var err error
-
-	_, _, err = i.vtbl.PutAreBrowserAcceleratorKeysEnabled.Call(
-		uintptr(unsafe.Pointer(i)),
-		uintptr(boolToInt(enabled)),
-	)
-	if err != windows.ERROR_SUCCESS {
+func (i *ICoreWebViewSettings) PutAreBrowserAcceleratorKeysEnabled(value bool) error {
+	ext, err := querySettings3(i)
+	if err != nil {
 		return err
+	}
+	defer ext.vtbl.Release.Call(uintptr(unsafe.Pointer(ext)))
+	hr, _, _ := ext.vtbl.PutAreBrowserAcceleratorKeysEnabled.Call(uintptr(unsafe.Pointer(ext)), uintptr(boolToInt(value)))
+	if hresultFailed(hr) {
+		return hresultError("PutAreBrowserAcceleratorKeysEnabled", hr)
 	}
 	return nil
 }
-
 func (i *ICoreWebViewSettings) GetIsPinchZoomEnabled() (bool, error) {
-	var err error
-	var enabled bool
-	_, _, err = i.vtbl.GetIsPinchZoomEnabled.Call(
-		uintptr(unsafe.Pointer(i)),
-		uintptr(unsafe.Pointer(&enabled)),
-	)
-	if err != windows.ERROR_SUCCESS {
+	ext, err := querySettings5(i)
+	if err != nil {
 		return false, err
 	}
-	return enabled, nil
+	defer ext.vtbl.Release.Call(uintptr(unsafe.Pointer(ext)))
+	var value int32
+	hr, _, _ := ext.vtbl.GetIsPinchZoomEnabled.Call(uintptr(unsafe.Pointer(ext)), uintptr(unsafe.Pointer(&value)))
+	if hresultFailed(hr) {
+		return false, hresultError("GetIsPinchZoomEnabled", hr)
+	}
+	return value != 0, nil
 }
-
-func (i *ICoreWebViewSettings) PutIsPinchZoomEnabled(enabled bool) error {
-	var err error
-
-	_, _, err = i.vtbl.PutIsPinchZoomEnabled.Call(
-		uintptr(unsafe.Pointer(i)),
-		uintptr(boolToInt(enabled)),
-	)
-	if err != windows.ERROR_SUCCESS {
+func (i *ICoreWebViewSettings) PutIsPinchZoomEnabled(value bool) error {
+	ext, err := querySettings5(i)
+	if err != nil {
 		return err
+	}
+	defer ext.vtbl.Release.Call(uintptr(unsafe.Pointer(ext)))
+	hr, _, _ := ext.vtbl.PutIsPinchZoomEnabled.Call(uintptr(unsafe.Pointer(ext)), uintptr(boolToInt(value)))
+	if hresultFailed(hr) {
+		return hresultError("PutIsPinchZoomEnabled", hr)
 	}
 	return nil
 }
-
 func (i *ICoreWebViewSettings) GetIsSwipeNavigationEnabled() (bool, error) {
-	var err error
-	var enabled bool
-	_, _, err = i.vtbl.GetIsSwipeNavigationEnabled.Call(
-		uintptr(unsafe.Pointer(i)),
-		uintptr(unsafe.Pointer(&enabled)),
-	)
-	if err != windows.ERROR_SUCCESS {
+	ext, err := querySettings6(i)
+	if err != nil {
 		return false, err
 	}
-	return enabled, nil
+	defer ext.vtbl.Release.Call(uintptr(unsafe.Pointer(ext)))
+	var value int32
+	hr, _, _ := ext.vtbl.GetIsSwipeNavigationEnabled.Call(uintptr(unsafe.Pointer(ext)), uintptr(unsafe.Pointer(&value)))
+	if hresultFailed(hr) {
+		return false, hresultError("GetIsSwipeNavigationEnabled", hr)
+	}
+	return value != 0, nil
 }
-
-func (i *ICoreWebViewSettings) PutIsSwipeNavigationEnabled(enabled bool) error {
-	var err error
-
-	_, _, err = i.vtbl.PutIsSwipeNavigationEnabled.Call(
-		uintptr(unsafe.Pointer(i)),
-		uintptr(boolToInt(enabled)),
-	)
-	if err != windows.ERROR_SUCCESS {
+func (i *ICoreWebViewSettings) PutIsSwipeNavigationEnabled(value bool) error {
+	ext, err := querySettings6(i)
+	if err != nil {
 		return err
+	}
+	defer ext.vtbl.Release.Call(uintptr(unsafe.Pointer(ext)))
+	hr, _, _ := ext.vtbl.PutIsSwipeNavigationEnabled.Call(uintptr(unsafe.Pointer(ext)), uintptr(boolToInt(value)))
+	if hresultFailed(hr) {
+		return hresultError("PutIsSwipeNavigationEnabled", hr)
 	}
 	return nil
 }

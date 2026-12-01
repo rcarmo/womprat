@@ -1,10 +1,8 @@
+//go:build windows
+
 package edge
 
-import (
-	"unsafe"
-
-	"golang.org/x/sys/windows"
-)
+import "unsafe"
 
 type _ICoreWebView2SettingsVtbl struct {
 	_IUnknownVtbl
@@ -38,233 +36,215 @@ func (i *ICoreWebView2Settings) AddRef() uintptr {
 }
 
 func (i *ICoreWebView2Settings) GetIsScriptEnabled() (bool, error) {
-	var err error
-	var isScriptEnabled bool
-	_, _, err = i.vtbl.GetIsScriptEnabled.Call(
+	var isScriptEnabled int32
+	hr, _, _ := i.vtbl.GetIsScriptEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(unsafe.Pointer(&isScriptEnabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return false, err
+	if hresultFailed(hr) {
+		return false, hresultError("GetIsScriptEnabled", hr)
 	}
-	return isScriptEnabled, nil
+	return isScriptEnabled != 0, nil
 }
 
 func (i *ICoreWebView2Settings) PutIsScriptEnabled(isScriptEnabled bool) error {
-	var err error
 
-	_, _, err = i.vtbl.PutIsScriptEnabled.Call(
+	hr, _, _ := i.vtbl.PutIsScriptEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(boolToInt(isScriptEnabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return err
+	if hresultFailed(hr) {
+		return hresultError("PutIsScriptEnabled", hr)
 	}
 	return nil
 }
 
 func (i *ICoreWebView2Settings) GetIsWebMessageEnabled() (bool, error) {
-	var err error
-	var isWebMessageEnabled bool
-	_, _, err = i.vtbl.GetIsWebMessageEnabled.Call(
+	var isWebMessageEnabled int32
+	hr, _, _ := i.vtbl.GetIsWebMessageEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(unsafe.Pointer(&isWebMessageEnabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return false, err
+	if hresultFailed(hr) {
+		return false, hresultError("GetIsWebMessageEnabled", hr)
 	}
-	return isWebMessageEnabled, nil
+	return isWebMessageEnabled != 0, nil
 }
 
 func (i *ICoreWebView2Settings) PutIsWebMessageEnabled(isWebMessageEnabled bool) error {
-	var err error
 
-	_, _, err = i.vtbl.PutIsWebMessageEnabled.Call(
+	hr, _, _ := i.vtbl.PutIsWebMessageEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(boolToInt(isWebMessageEnabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return err
+	if hresultFailed(hr) {
+		return hresultError("PutIsWebMessageEnabled", hr)
 	}
 	return nil
 }
 
 func (i *ICoreWebView2Settings) GetAreDefaultScriptDialogsEnabled() (bool, error) {
-	var err error
-	var areDefaultScriptDialogsEnabled bool
-	_, _, err = i.vtbl.GetAreDefaultScriptDialogsEnabled.Call(
+	var areDefaultScriptDialogsEnabled int32
+	hr, _, _ := i.vtbl.GetAreDefaultScriptDialogsEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(unsafe.Pointer(&areDefaultScriptDialogsEnabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return false, err
+	if hresultFailed(hr) {
+		return false, hresultError("GetAreDefaultScriptDialogsEnabled", hr)
 	}
-	return areDefaultScriptDialogsEnabled, nil
+	return areDefaultScriptDialogsEnabled != 0, nil
 }
 
 func (i *ICoreWebView2Settings) PutAreDefaultScriptDialogsEnabled(areDefaultScriptDialogsEnabled bool) error {
-	var err error
 
-	_, _, err = i.vtbl.PutAreDefaultScriptDialogsEnabled.Call(
+	hr, _, _ := i.vtbl.PutAreDefaultScriptDialogsEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(boolToInt(areDefaultScriptDialogsEnabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return err
+	if hresultFailed(hr) {
+		return hresultError("PutAreDefaultScriptDialogsEnabled", hr)
 	}
 	return nil
 }
 
 func (i *ICoreWebView2Settings) GetIsStatusBarEnabled() (bool, error) {
-	var err error
-	var isStatusBarEnabled bool
-	_, _, err = i.vtbl.GetIsStatusBarEnabled.Call(
+	var isStatusBarEnabled int32
+	hr, _, _ := i.vtbl.GetIsStatusBarEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(unsafe.Pointer(&isStatusBarEnabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return false, err
+	if hresultFailed(hr) {
+		return false, hresultError("GetIsStatusBarEnabled", hr)
 	}
-	return isStatusBarEnabled, nil
+	return isStatusBarEnabled != 0, nil
 }
 
 func (i *ICoreWebView2Settings) PutIsStatusBarEnabled(isStatusBarEnabled bool) error {
-	var err error
 
-	_, _, err = i.vtbl.PutIsStatusBarEnabled.Call(
+	hr, _, _ := i.vtbl.PutIsStatusBarEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(boolToInt(isStatusBarEnabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return err
+	if hresultFailed(hr) {
+		return hresultError("PutIsStatusBarEnabled", hr)
 	}
 	return nil
 }
 
 func (i *ICoreWebView2Settings) GetAreDevToolsEnabled() (bool, error) {
-	var err error
-	var areDevToolsEnabled bool
-	_, _, err = i.vtbl.GetAreDevToolsEnabled.Call(
+	var areDevToolsEnabled int32
+	hr, _, _ := i.vtbl.GetAreDevToolsEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(unsafe.Pointer(&areDevToolsEnabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return false, err
+	if hresultFailed(hr) {
+		return false, hresultError("GetAreDevToolsEnabled", hr)
 	}
-	return areDevToolsEnabled, nil
+	return areDevToolsEnabled != 0, nil
 }
 
 func (i *ICoreWebView2Settings) PutAreDevToolsEnabled(areDevToolsEnabled bool) error {
-	var err error
-	_, _, err = i.vtbl.PutAreDevToolsEnabled.Call(
+	hr, _, _ := i.vtbl.PutAreDevToolsEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(boolToInt(areDevToolsEnabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return err
+	if hresultFailed(hr) {
+		return hresultError("PutAreDevToolsEnabled", hr)
 	}
 	return nil
 }
 
 func (i *ICoreWebView2Settings) GetAreDefaultContextMenusEnabled() (bool, error) {
-	var err error
-	var enabled bool
-	_, _, err = i.vtbl.GetAreDefaultContextMenusEnabled.Call(
+	var enabled int32
+	hr, _, _ := i.vtbl.GetAreDefaultContextMenusEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(unsafe.Pointer(&enabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return false, err
+	if hresultFailed(hr) {
+		return false, hresultError("GetAreDefaultContextMenusEnabled", hr)
 	}
-	return enabled, nil
+	return enabled != 0, nil
 }
 
 func (i *ICoreWebView2Settings) PutAreDefaultContextMenusEnabled(enabled bool) error {
-	var err error
-	_, _, err = i.vtbl.PutAreDefaultContextMenusEnabled.Call(
+	hr, _, _ := i.vtbl.PutAreDefaultContextMenusEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(boolToInt(enabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return err
+	if hresultFailed(hr) {
+		return hresultError("PutAreDefaultContextMenusEnabled", hr)
 	}
 	return nil
 }
 
 func (i *ICoreWebView2Settings) GetAreHostObjectsAllowed() (bool, error) {
-	var err error
-	var allowed bool
-	_, _, err = i.vtbl.GetAreHostObjectsAllowed.Call(
+	var allowed int32
+	hr, _, _ := i.vtbl.GetAreHostObjectsAllowed.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(unsafe.Pointer(&allowed)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return false, err
+	if hresultFailed(hr) {
+		return false, hresultError("GetAreHostObjectsAllowed", hr)
 	}
-	return allowed, nil
+	return allowed != 0, nil
 }
 
 func (i *ICoreWebView2Settings) PutAreHostObjectsAllowed(allowed bool) error {
-	var err error
 
-	_, _, err = i.vtbl.PutAreHostObjectsAllowed.Call(
+	hr, _, _ := i.vtbl.PutAreHostObjectsAllowed.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(boolToInt(allowed)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return err
+	if hresultFailed(hr) {
+		return hresultError("PutAreHostObjectsAllowed", hr)
 	}
 	return nil
 }
 
 func (i *ICoreWebView2Settings) GetIsZoomControlEnabled() (bool, error) {
-	var err error
-	var enabled bool
-	_, _, err = i.vtbl.GetIsZoomControlEnabled.Call(
+	var enabled int32
+	hr, _, _ := i.vtbl.GetIsZoomControlEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(unsafe.Pointer(&enabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return false, err
+	if hresultFailed(hr) {
+		return false, hresultError("GetIsZoomControlEnabled", hr)
 	}
-	return enabled, nil
+	return enabled != 0, nil
 }
 
 func (i *ICoreWebView2Settings) PutIsZoomControlEnabled(enabled bool) error {
-	var err error
 
-	_, _, err = i.vtbl.PutIsZoomControlEnabled.Call(
+	hr, _, _ := i.vtbl.PutIsZoomControlEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(boolToInt(enabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return err
+	if hresultFailed(hr) {
+		return hresultError("PutIsZoomControlEnabled", hr)
 	}
 	return nil
 }
 
 func (i *ICoreWebView2Settings) GetIsBuiltInErrorPageEnabled() (bool, error) {
-	var err error
-	var enabled bool
-	_, _, err = i.vtbl.GetIsBuiltInErrorPageEnabled.Call(
+	var enabled int32
+	hr, _, _ := i.vtbl.GetIsBuiltInErrorPageEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(unsafe.Pointer(&enabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return false, err
+	if hresultFailed(hr) {
+		return false, hresultError("GetIsBuiltInErrorPageEnabled", hr)
 	}
-	return enabled, nil
+	return enabled != 0, nil
 }
 
 func (i *ICoreWebView2Settings) PutIsBuiltInErrorPageEnabled(enabled bool) error {
-	var err error
 
-	_, _, err = i.vtbl.PutIsBuiltInErrorPageEnabled.Call(
+	hr, _, _ := i.vtbl.PutIsBuiltInErrorPageEnabled.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(boolToInt(enabled)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return err
+	if hresultFailed(hr) {
+		return hresultError("PutIsBuiltInErrorPageEnabled", hr)
 	}
 	return nil
 }

@@ -4,7 +4,7 @@ See the [README][readme] for downloads, first connection, shortcuts and security
 
 ## SSH terminals
 
-Open `ssh://user@host:22` from the address bar. Womprat tries the key assigned to the host, then other stored keys, then prompts for a password if key authentication fails. SSH host keys use trust on first use: the first key is pinned in the host profile and a later mismatch is rejected.
+Open `ssh://user@host:22` from the address bar. Womprat tries the key assigned to the host, then other stored keys, then prompts for a password if key authentication fails. SSH host keys use trust on first use: the first key is pinned in the host profile and a later mismatch is rejected, including expected host-key or host-certificate rotation. Remove and re-add the host only after verifying the new key through a trusted channel. Imported unencrypted private keys are accepted; Womprat stores its protected copy under the platform credential encryption, but it does not encrypt the original source file.
 
 Removing a host clears its local URL, SSH-key association and pinned host key. It does not delete the named private key, which other hosts may share, or remove a device from the Tailscale control plane.
 
@@ -18,9 +18,9 @@ External HTTP/HTTPS content uses native WebView2 views on Windows and WebKitGTK 
 
 Links with `target=_blank`, common `window.open()` calls and native popup requests open a Womprat tab by navigating to a URL. Popup POST bodies and opener-window JavaScript relationships are not retained.
 
-The managed downloader accepts HTTP/HTTPS, uses tsnet, saves under the current user's `Downloads` directory, sanitises filenames and chooses an unused name. It creates files exclusively, removes incomplete files and runs one download at a time.
+The managed downloader accepts HTTP/HTTPS, uses tsnet, saves under the current user's `Downloads` directory, sanitises filenames and chooses an unused name. It validates redirects, accepts URI fragments in redirect `Location` values and creates files exclusively. It stops before following a tenth redirect, allowing up to 9 redirect hops and 10 total requests, and runs one download at a time. Shutdown cancels an active download and waits up to two seconds for its partial-file cleanup; removal errors are logged.
 
-A native-tab download can inherit cookies selected for a same-origin target, including HttpOnly cookies. The browser cookie values remain in Go memory behind a random, one-use ticket that expires after 30 seconds; they are not exposed to page/shell JavaScript, URLs, logs or status responses. Inherited cookies are host-only during redirect handling. Cross-origin links and direct API downloads start without inherited browser cookies.
+A native-tab download can inherit cookies selected for a same-origin target, including HttpOnly cookies. The browser cookie values remain in Go memory behind a random, one-use ticket that expires after 30 seconds; they are not exposed to page/shell JavaScript, URLs, logs or status responses. During redirects, cookies stay only within the same scheme, host and port. Womprat permanently clears the redirect cookie jar at each cross-origin transition, so cookies from an earlier origin are not restored if a later redirect returns there. Cross-origin links and direct API downloads start without inherited browser cookies.
 
 Settings can clear cache, one cookie domain, all cookies or all browsing data. A domain selector matches the exact host and its subdomains. Windows also supports browser password saving and deletion; Linux browser password saving is not implemented.
 
@@ -28,7 +28,7 @@ Settings can clear cache, one cookie domain, all cookies or all browsing data. A
 
 An eligible untrusted, expired or hostname-mismatched certificate can produce a **Proceed anyway** button after the native browser reports the certificate. Consent is bound to the tab, URL and certificate before approval. Approval then applies to that host/certificate for the shared browser session, including other tabs. Restart to clear approvals; a different certificate needs fresh consent.
 
-Generic load, DNS and connection errors cannot enable the exception. Revoked and client-certificate errors cannot be bypassed. Windows requires an up-to-date WebView2 runtime. Linux reports certificate errors through WebKitGTK.
+Generic load, DNS and connection errors cannot enable the exception. Revoked and client-certificate errors cannot be bypassed. Windows requires an up-to-date WebView2 runtime. Linux reports certificate errors through WebKitGTK. Browser-tab exceptions do not apply to managed downloads; those validate certificates against the OS trust store. For an unknown-authority error, install the issuing CA in the OS trust store; installing a CA does not fix an expired certificate or hostname mismatch. Under Go 1.27, `SSL_CERT_FILE` or `SSL_CERT_DIR` can override platform roots unless `GODEBUG=x509sslcertoverrideplatform=0` is set.
 
 ## VNC
 
@@ -60,7 +60,7 @@ Configuration/credential updates write a private temporary file, flush and close
 
 Debug logging is off by default. Windows writes `womprat-log.txt` beside the executable when enabled, enables developer tools for newly created views and shows an attached console only when Womprat owns it. Linux AppImages mount the executable directory read-only; a writable persistent file log and the Windows developer-tool behaviour are not implemented for that package. Do not rely on the debug toggle to produce an AppImage log.
 
-The HTTP server and proxies bind to loopback. Protected API calls need the session token and the HTTP server rejects foreign Host headers. SOCKS and Linux content proxies do not authenticate local clients; local software can use them explicitly while the application is connected. Windows grants shell clipboard-read permission and denies permission requests whose kind cannot be read. Linux denies native content permission requests.
+The HTTP server and proxies bind to loopback. Protected API calls need the session token and the HTTP server rejects foreign Host headers. Local HTTP request headers have a 10-second `ReadHeaderTimeout`. Womprat fails closed if the deterministic `127.0.0.1:1080` SOCKS5 listener cannot be bound, blocks SOCKS5 CONNECT requests while the master password is locked, and checks the loopback host and port of `Origin` on SSH, VNC and RDP WebSocket upgrades when an `Origin` header is present. SOCKS and Linux content proxies do not authenticate local clients; local software can use them explicitly while the application is connected. Windows grants shell clipboard-read permission and denies permission requests whose kind cannot be read. Linux denies native content permission requests.
 
 DNS diagnostics can show nameservers, split-DNS selection, route, transport and response details without changing tailnet policy. Reports expose private hostnames and IP addresses; review them before sharing. [DNS troubleshooting][dns] covers supported resolver transports and result interpretation.
 
