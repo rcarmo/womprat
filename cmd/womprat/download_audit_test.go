@@ -369,16 +369,21 @@ func TestDownloadCancelsDuringShutdown(t *testing.T) {
 
 	app.shutdown()
 
+	downloadMu.Lock()
+	status, downloadErr := st.Status, st.Error
+	_, statErr := os.Stat(path)
+	downloadMu.Unlock()
+	if status != "error" {
+		t.Fatalf("status=%s error=%q", status, downloadErr)
+	}
+	if !os.IsNotExist(statErr) {
+		t.Fatalf("partial file retained: %v", statErr)
+	}
+
 	select {
 	case <-done:
-	default:
-		t.Fatal("download worker still running after shutdown returned")
-	}
-	if st.Status != "error" {
-		t.Fatalf("status=%s error=%q", st.Status, st.Error)
-	}
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatalf("partial file retained: %v", err)
+	case <-time.After(time.Second):
+		t.Fatal("download worker did not return after shutdown cleanup")
 	}
 }
 

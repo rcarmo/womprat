@@ -28,11 +28,11 @@ func cookieHandlerIsRooted(h *ICoreWebView2GetCookiesCompletedHandler) bool {
 func TestCookieCompletionBorrowsResultUntilCallerReleasesIt(t *testing.T) {
 	var refs int32 = 1
 	list := &ICoreWebView2CookieList{vtbl: &iCoreWebView2CookieListVtbl{}}
-	list.vtbl.GetCount = NewComProc(func(this, out uintptr) uintptr {
+	list.vtbl.GetCount = testComProc(func(this, out uintptr) uintptr {
 		*(*uint32)(comPointer(out)) = 0
 		return 0
 	})
-	list.vtbl.Release = NewComProc(func(this uintptr) uintptr {
+	list.vtbl.Release = testComProc(func(this uintptr) uintptr {
 		return uintptr(atomic.AddInt32(&refs, -1))
 	})
 	callbackCount := 0
@@ -92,15 +92,15 @@ func TestCookieCompletionGetterFailureDoesNotReleaseBorrowedList(t *testing.T) {
 		t.Run(failed, func(t *testing.T) {
 			released := false
 			list := &ICoreWebView2CookieList{vtbl: &iCoreWebView2CookieListVtbl{}}
-			list.vtbl.Release = NewComProc(func(this uintptr) uintptr { released = true; return 0 })
-			list.vtbl.GetCount = NewComProc(func(this, out uintptr) uintptr {
+			list.vtbl.Release = testComProc(func(this uintptr) uintptr { released = true; return 0 })
+			list.vtbl.GetCount = testComProc(func(this, out uintptr) uintptr {
 				if failed == "count" {
 					return 0x80004005
 				}
 				*(*uint32)(comPointer(out)) = 1
 				return 0
 			})
-			list.vtbl.GetItem = NewComProc(func(this, index, out uintptr) uintptr { return 0x80004005 })
+			list.vtbl.GetItem = testComProc(func(this, index, out uintptr) uintptr { return 0x80004005 })
 			if _, err := cookieListToHTTP(0, list); err == nil || released {
 				t.Fatalf("getter error=%v released=%t", err, released)
 			}
@@ -118,17 +118,17 @@ func TestGetCookiesCallbackLifetimeAcrossNativeReturn(t *testing.T) {
 			manager := &ICoreWebView2CookieManager{vtbl: &iCoreWebView2CookieManagerVtbl{}}
 			var pending *ICoreWebView2GetCookiesCompletedHandler
 			var managerReleases, extendedReleases, calls int
-			view.vtbl.QueryInterface = NewComProc(func(this, iid, out uintptr) uintptr {
+			view.vtbl.QueryInterface = testComProc(func(this, iid, out uintptr) uintptr {
 				*(*uintptr)(comPointer(out)) = uintptr(unsafe.Pointer(extended))
 				return 0
 			})
-			extended.vtbl.GetCookieManager = NewComProc(func(this, out uintptr) uintptr {
+			extended.vtbl.GetCookieManager = testComProc(func(this, out uintptr) uintptr {
 				*(*uintptr)(comPointer(out)) = uintptr(unsafe.Pointer(manager))
 				return 0
 			})
-			extended.vtbl.Release = NewComProc(func(this uintptr) uintptr { extendedReleases++; return 0 })
-			manager.vtbl.Release = NewComProc(func(this uintptr) uintptr { managerReleases++; return 0 })
-			manager.vtbl.GetCookies = NewComProc(func(this, uri, h uintptr) uintptr {
+			extended.vtbl.Release = testComProc(func(this uintptr) uintptr { extendedReleases++; return 0 })
+			manager.vtbl.Release = testComProc(func(this uintptr) uintptr { managerReleases++; return 0 })
+			manager.vtbl.GetCookies = testComProc(func(this, uri, h uintptr) uintptr {
 				pending = (*ICoreWebView2GetCookiesCompletedHandler)(comPointer(h))
 				if mode == "start-error" {
 					return 0x80004005

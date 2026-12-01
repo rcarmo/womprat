@@ -73,8 +73,8 @@ func TestCertificateRegistrationCancelFirstAndCleanup(t *testing.T) {
 			var removedCert, removedStart, viewReleased, certificateReleased int
 			var actions []uintptr
 			view := &certificateWebView{vtbl: &certificateWebViewVtbl{}}
-			view.vtbl.Inherited[2] = NewComProc(func(this uintptr) uintptr { viewReleased++; return 0 })
-			view.vtbl.AddServerCertificateErrorDetected = NewComProc(func(this, handler, token uintptr) uintptr {
+			view.vtbl.Inherited[2] = testComProc(func(this uintptr) uintptr { viewReleased++; return 0 })
+			view.vtbl.AddServerCertificateErrorDetected = testComProc(func(this, handler, token uintptr) uintptr {
 				certHandler = (*certificateEventHandler)(comPointer(handler))
 				certHandler.addRef()
 				(*_EventRegistrationToken)(comPointer(token)).Value = 0x123456789abcdef0
@@ -89,14 +89,14 @@ func TestCertificateRegistrationCancelFirstAndCleanup(t *testing.T) {
 				return 0
 			})
 			wv := &ICoreWebView2{vtbl: &iCoreWebView2Vtbl{}}
-			wv.vtbl.QueryInterface = NewComProc(func(this, iid, out uintptr) uintptr {
+			wv.vtbl.QueryInterface = testComProc(func(this, iid, out uintptr) uintptr {
 				if *(*GUID)(comPointer(iid)) != *NewGUID("{6DAA4F10-4A90-4753-8898-77C5DF534165}") {
 					return 0x80004002
 				}
 				*(**certificateWebView)(comPointer(out)) = view
 				return 0
 			})
-			wv.vtbl.AddNavigationStarting = NewComProc(func(this, handler, token uintptr) uintptr {
+			wv.vtbl.AddNavigationStarting = testComProc(func(this, handler, token uintptr) uintptr {
 				startHandler = (*certificateEventHandler)(comPointer(handler))
 				startHandler.addRef()
 				(*_EventRegistrationToken)(comPointer(token)).Value = 0x123456789abcdef0
@@ -111,16 +111,16 @@ func TestCertificateRegistrationCancelFirstAndCleanup(t *testing.T) {
 				return 0
 			})
 			cert := &serverCertificate{vtbl: &serverCertificateVtbl{}}
-			cert.vtbl.Release = NewComProc(func(this uintptr) uintptr { certificateReleased++; return 0 })
+			cert.vtbl.Release = testComProc(func(this uintptr) uintptr { certificateReleased++; return 0 })
 			cert.vtbl.ToPEMEncoding, _ = comStringProc("certificate-PEM")
 			args := &certificateErrorArgs{vtbl: &certificateErrorArgsVtbl{}}
-			args.vtbl.GetErrorStatus = NewComProc(func(this, out uintptr) uintptr { *(*int32)(comPointer(out)) = 5; return 0 })
+			args.vtbl.GetErrorStatus = testComProc(func(this, out uintptr) uintptr { *(*int32)(comPointer(out)) = 5; return 0 })
 			if mode == "unreadable" {
-				args.vtbl.GetErrorStatus = NewComProc(func(this, out uintptr) uintptr { return 0x80004005 })
+				args.vtbl.GetErrorStatus = testComProc(func(this, out uintptr) uintptr { return 0x80004005 })
 			}
 			args.vtbl.GetRequestURI, _ = comStringProc("https://flint.local:8443/")
-			args.vtbl.GetServerCertificate = NewComProc(func(this, out uintptr) uintptr { *(**serverCertificate)(comPointer(out)) = cert; return 0 })
-			args.vtbl.PutAction = NewComProc(func(this, action uintptr) uintptr { actions = append(actions, action); return 0 })
+			args.vtbl.GetServerCertificate = testComProc(func(this, out uintptr) uintptr { *(**serverCertificate)(comPointer(out)) = cert; return 0 })
+			args.vtbl.PutAction = testComProc(func(this, action uintptr) uintptr { actions = append(actions, action); return 0 })
 			edge := &Chromium{webview: wv}
 			closeEvents, err := edge.EnableCertificateErrors(nil, func(info CertificateError) bool {
 				if mode == "unreadable" {

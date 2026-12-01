@@ -22,7 +22,7 @@ func TestNavigationDiagnosticsTracksOnlyMainDocumentAndCleansUp(t *testing.T) {
 	var receivers []*devToolsEventReceiver
 	wv := &ICoreWebView2{vtbl: &iCoreWebView2Vtbl{}}
 	var start *certificateEventHandler
-	wv.vtbl.AddNavigationStarting = NewComProc(func(this, h, out uintptr) uintptr {
+	wv.vtbl.AddNavigationStarting = testComProc(func(this, h, out uintptr) uintptr {
 		start = (*certificateEventHandler)(comPointer(h))
 		start.addRef()
 		(*_EventRegistrationToken)(comPointer(out)).Value = 0x123456789abcdef0
@@ -37,10 +37,10 @@ func TestNavigationDiagnosticsTracksOnlyMainDocumentAndCleansUp(t *testing.T) {
 		removed++
 		return 0
 	})
-	wv.vtbl.GetDevToolsProtocolEventReceiver = NewComProc(func(this, name, out uintptr) uintptr {
+	wv.vtbl.GetDevToolsProtocolEventReceiver = testComProc(func(this, name, out uintptr) uintptr {
 		event := windows.UTF16PtrToString((*uint16)(comPointer(name)))
 		r := &devToolsEventReceiver{vtbl: &devToolsEventReceiverVtbl{}}
-		r.vtbl.AddEvent = NewComProc(func(this, h, token uintptr) uintptr {
+		r.vtbl.AddEvent = testComProc(func(this, h, token uintptr) uintptr {
 			handler := (*certificateEventHandler)(comPointer(h))
 			handler.addRef()
 			handlers[event] = handler
@@ -55,12 +55,12 @@ func TestNavigationDiagnosticsTracksOnlyMainDocumentAndCleansUp(t *testing.T) {
 			removed++
 			return 0
 		})
-		r.vtbl.Release = NewComProc(func(this uintptr) uintptr { return 0 })
+		r.vtbl.Release = testComProc(func(this uintptr) uintptr { return 0 })
 		receivers = append(receivers, r)
 		*(**devToolsEventReceiver)(comPointer(out)) = r
 		return 0
 	})
-	wv.vtbl.CallDevToolsProtocolMethod = NewComProc(func(this, name, params, h uintptr) uintptr {
+	wv.vtbl.CallDevToolsProtocolMethod = testComProc(func(this, name, params, h uintptr) uintptr {
 		method := windows.UTF16PtrToString((*uint16)(comPointer(name)))
 		handler := (*certificateEventHandler)(comPointer(h))
 		handler.addRef()

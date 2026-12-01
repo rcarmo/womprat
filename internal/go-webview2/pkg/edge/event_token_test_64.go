@@ -3,7 +3,7 @@
 package edge
 
 func testRemoveEventProc(fn func(uintptr, _EventRegistrationToken) uintptr) ComProc {
-	return NewComProc(func(receiver, value uintptr) uintptr {
+	return testComProc(func(receiver, value uintptr) uintptr {
 		return fn(receiver, _EventRegistrationToken{Value: int64(value)})
 	})
 }

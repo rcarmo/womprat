@@ -9,7 +9,7 @@ import (
 
 func TestNavigationCompletedRegistrationWritesRealToken(t *testing.T) {
 	view := &ICoreWebView2{vtbl: &iCoreWebView2Vtbl{}}
-	view.vtbl.AddNavigationCompleted = NewComProc(func(this, handler, token uintptr) uintptr {
+	view.vtbl.AddNavigationCompleted = testComProc(func(this, handler, token uintptr) uintptr {
 		(*_EventRegistrationToken)(comPointer(token)).Value = 73
 		return 0
 	})
@@ -17,7 +17,7 @@ func TestNavigationCompletedRegistrationWritesRealToken(t *testing.T) {
 	if err := view.AddNavigationCompleted(nil, &token); err != nil || token.Value != 73 {
 		t.Fatal("token indirection wrong", token, err)
 	}
-	view.vtbl.AddNavigationCompleted = NewComProc(func(this, handler, token uintptr) uintptr { return 0x80004005 })
+	view.vtbl.AddNavigationCompleted = testComProc(func(this, handler, token uintptr) uintptr { return 0x80004005 })
 	if err := view.AddNavigationCompleted(nil, &token); err == nil || !strings.Contains(err.Error(), "0x80004005") {
 		t.Fatal("registration HRESULT hidden", err)
 	}
@@ -25,16 +25,16 @@ func TestNavigationCompletedRegistrationWritesRealToken(t *testing.T) {
 
 func TestNavigationResultDoesNotHideGetterFailure(t *testing.T) {
 	args := &ICoreWebView2NavigationCompletedEventArgs{vtbl: &_ICoreWebView2NavigationCompletedEventArgsVtbl{}}
-	args.vtbl.GetIsSuccess = NewComProc(func(this, out uintptr) uintptr { *(*int32)(comPointer(out)) = 0; return 0 })
-	args.vtbl.GetWebErrorStatus = NewComProc(func(this, out uintptr) uintptr { *(*int32)(comPointer(out)) = 5; return 0 })
+	args.vtbl.GetIsSuccess = testComProc(func(this, out uintptr) uintptr { *(*int32)(comPointer(out)) = 0; return 0 })
+	args.vtbl.GetWebErrorStatus = testComProc(func(this, out uintptr) uintptr { *(*int32)(comPointer(out)) = 5; return 0 })
 	if ok, status, err := args.Result(); ok || status != 5 || err != nil {
 		t.Fatal("certificate result lost", ok, status, err)
 	}
-	args.vtbl.GetWebErrorStatus = NewComProc(func(this, out uintptr) uintptr { return 0x80004005 })
+	args.vtbl.GetWebErrorStatus = testComProc(func(this, out uintptr) uintptr { return 0x80004005 })
 	if ok, _, err := args.Result(); ok || err == nil || !strings.Contains(err.Error(), "0x80004005") {
 		t.Fatal("status HRESULT hidden", err)
 	}
-	args.vtbl.GetIsSuccess = NewComProc(func(this, out uintptr) uintptr { return 0x80070005 })
+	args.vtbl.GetIsSuccess = testComProc(func(this, out uintptr) uintptr { return 0x80070005 })
 	if ok, _, err := args.Result(); ok || err == nil || !strings.Contains(err.Error(), "0x80070005") {
 		t.Fatal("success HRESULT hidden", err)
 	}
