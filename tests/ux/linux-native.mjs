@@ -107,31 +107,37 @@ if(process.env.WOMPRAT_GUI_FIXTURES==='1'){
  await nativeUntil(findClosed,'Find closes a second time');
 
  const menuCount=async()=>Number(await query('String(document.querySelectorAll("#tab-list .tab").length)'));
- const mainWindows=()=>{
-  const r=spawnSync('xdotool',['search','--onlyvisible','--name','^http://.* — Womprat$'],{encoding:'utf8'});
-  return r.stdout.trim().split('\n').filter(Boolean);
+ const secondaryWindows=()=>{
+  // Legacy WM_NAME may encode title punctuation differently. Match the
+  // ASCII app name and exclude the known main X11 window by ID.
+  const r=spawnSync('xdotool',['search','--onlyvisible','--name','Womprat'],{encoding:'utf8',timeout:5000});
+  return r.stdout.trim().split('\n').filter(id=>id&&id!==window);
  };
  async function selectLinkMenu(second){
   native('windowraise',window,'windowfocus','--sync',window);
+  await nativeUntil(async()=>(await fixtureState()).active,'Source browser is the active native view');
   await query('scrollTo(0,0);"scroll"',id);
   const [x,y]=JSON.parse(await query('JSON.stringify((()=>{const r=document.getElementById("next").getBoundingClientRect();return [Math.floor(r.x+r.width/2),Math.floor(r.y+r.height/2)]})())',id));
   const {contentX,contentY}=await fixtureState();
   native('mousemove','--window',window,String(x+contentX),String(y+contentY),'click','3');
   await Bun.sleep(250);
-  native('key','--clearmodifiers',...(second?['Home','Down','Return']:['Home','Return']));
- }
+  native('key','--clearmodifiers','--delay','100',...(second?['Home','Down','Return']:['Home','Return']));
+ };
  const beforeContext=await menuCount();
  await selectLinkMenu(false);
  await nativeUntil(async()=>await menuCount()===beforeContext+1,'Open Link in New Tab adds a tab to the main window');
- assert(mainWindows().length===0,'Open Link in New Tab does not create a desktop window');
+ assert(secondaryWindows().length===0,'Open Link in New Tab does not create a desktop window');
  await query(`womprat_switchTab(${JSON.stringify(id)});"switch"`);
  await wait(`String(document.querySelector('#tab-list .tab.active')?.dataset.tabId===${JSON.stringify(id)})`);
  for(let n=1;n<=2;n++){
   await selectLinkMenu(true);
-  await nativeUntil(()=>mainWindows().length===n,`Open Link in New Window creates separate desktop window ${n}`);
+  await nativeUntil(async()=>{
+   if(await menuCount()!==beforeContext+1)throw Error('Open Link in New Window selected the tab action');
+   return secondaryWindows().length===n;
+  },`Open Link in New Window creates separate desktop window ${n}`);
  }
  assert(await menuCount()===beforeContext+1,'Open Link in New Window does not add a main-window tab');
- const [one,two]=mainWindows();
+ const [one,two]=secondaryWindows();
  const closeWindow=join(process.env.WOMPRAT_RUN_DIR||'', 'close-window');
  const closeNative=(id)=>{
   if(existsSync(closeWindow)){
@@ -140,9 +146,9 @@ if(process.env.WOMPRAT_GUI_FIXTURES==='1'){
   }else native('windowraise',id,'windowfocus','--sync',id,'key','--clearmodifiers','alt+F4');
  };
  closeNative(one);
- await nativeUntil(()=>mainWindows().length===1 && mainWindows()[0]===two,'Closing an auxiliary window leaves the other window open');
+ await nativeUntil(()=>secondaryWindows().length===1 && secondaryWindows()[0]===two,'Closing an auxiliary window leaves the other window open');
  closeNative(two);
- await nativeUntil(()=>mainWindows().length===0,'Closing auxiliary windows leaves the main window running');
+ await nativeUntil(()=>secondaryWindows().length===0,'Closing auxiliary windows leaves the main window running');
  native('windowraise',window,'windowfocus','--sync',window);
  await query('document.getElementById("next").click();"click"',id);
  for(let i=0;i<60;i++){if(await query('document.title',id)==='Native next')break;await Bun.sleep(100)}
