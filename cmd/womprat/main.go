@@ -336,6 +336,28 @@ func (a *App) zoomBrowser(direction int) {
 	})
 }
 
+// Only an active tab (or a live secondary window, checked by its manager) can
+// act on a native link menu. Recheck after posting to the UI thread.
+func (a *App) canOpenBrowserLink(tabID string, secondary bool) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return !a.locked && !a.shuttingDown && (secondary || (tabID != "" && a.activeTab == tabID))
+}
+
+func (a *App) findInPage(tabID string) {
+	a.onUIThread(func() {
+		a.mu.Lock()
+		active := tabID != "" && a.activeTab == tabID && !a.locked && !a.shuttingDown
+		a.mu.Unlock()
+		if !active || a.contentViews == nil {
+			return
+		}
+		if view, ok := a.contentViews.Get(tabID).(interface{ Find() }); ok {
+			view.Find()
+		}
+	})
+}
+
 func (a *App) activeContentView() browserContentView {
 	if a.contentViews == nil {
 		return nil

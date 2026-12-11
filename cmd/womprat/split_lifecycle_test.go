@@ -15,6 +15,7 @@ type fakeContentView struct {
 	forwards  int
 	reloads   int
 	zooms     []int
+	finds     int
 }
 
 func (v *fakeContentView) Navigate(url string) { v.urls = append(v.urls, url) }
@@ -22,6 +23,7 @@ func (v *fakeContentView) GoBack()             { v.backs++ }
 func (v *fakeContentView) GoForward()          { v.forwards++ }
 func (v *fakeContentView) Reload()             { v.reloads++ }
 func (v *fakeContentView) Zoom(direction int)  { v.zooms = append(v.zooms, direction) }
+func (v *fakeContentView) Find()               { v.finds++ }
 func (v *fakeContentView) Show()               { v.shown++ }
 func (v *fakeContentView) Hide()               { v.hidden++ }
 func (v *fakeContentView) Destroy()            { v.destroyed = true }
@@ -160,5 +162,51 @@ func TestBrowserZoomUsesActiveNativeViewAndDispatch(t *testing.T) {
 	a.zoomBrowser(1)
 	if len(queued) != 3 {
 		t.Fatal("zoom accepted while locked")
+	}
+}
+
+func TestFindUsesOnlyTheActiveUnlockedView(t *testing.T) {
+	m := newFakeContentManager()
+	view := m.Ensure("browser-1").(*fakeContentView)
+	m.Ensure("browser-2")
+	var queued func()
+	a := &App{contentViews: m, activeTab: "browser-1", dispatch: func(fn func()) { queued = fn }}
+	a.findInPage("browser-1")
+	a.activeTab = "browser-2"
+	queued()
+	a.activeTab = "browser-1"
+	a.locked = true
+	a.findInPage("browser-1")
+	queued()
+	if view.finds != 0 {
+		t.Fatal("stale or locked request reached the view")
+	}
+	a.locked = false
+	a.findInPage("browser-1")
+	queued()
+	if view.finds != 1 {
+		t.Fatalf("view received %d find calls, want 1", view.finds)
+	}
+}
+
+func TestNativeLinkMenuPolicy(t *testing.T) {
+	a := &App{activeTab: "active"}
+	if !a.canOpenBrowserLink("active", false) || a.canOpenBrowserLink("inactive", false) || !a.canOpenBrowserLink("secondary", true) {
+		t.Fatal("link action did not respect window and tab scope")
+	}
+	a.locked = true
+	if a.canOpenBrowserLink("active", false) || a.canOpenBrowserLink("secondary", true) {
+		t.Fatal("locked link action was accepted")
+	}
+	for _, raw := range []string{"file:///tmp/private", "javascript:alert(1)", "data:text/html,test", "https://user@host/", "https://:443/path", "https://example.com/" + strings.Repeat("q", 4096)} {
+		if browserLink(raw) != nil {
+			t.Errorf("accepted %q", truncateUTF8Bytes(raw, 90))
+		}
+	}
+	if target := browserLink(" https://host.example:8080/a#anchor "); target == nil || target.Fragment != "anchor" {
+		t.Fatalf("lost link destination: %v", target)
+	}
+	if title := browserWindowTitle("https://host.example:8080/a#anchor"); title != "https://host.example:8080 — Womprat" {
+		t.Errorf("title = %q", title)
 	}
 }

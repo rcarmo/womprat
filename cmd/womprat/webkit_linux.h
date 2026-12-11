@@ -2,6 +2,16 @@
 #define WOMPRAT_WEBKIT_H
 #include <stdint.h>
 typedef struct WompratGTK WompratGTK;
+enum {
+  WOMPRAT_TAB_FIND = 14,
+  WOMPRAT_WINDOW_OPEN,
+  WOMPRAT_WINDOW_TITLE,
+};
+enum {
+  WOMPRAT_LINK_NEW_TAB = 8,
+  WOMPRAT_LINK_NEW_WINDOW,
+  WOMPRAT_WINDOW_CLOSED,
+};
 WompratGTK *womprat_gtk_new(uintptr_t handle, const char *shell,
                             const char *profile, const char *proxy,
                             const char *bridge, const char *shell_bridge,

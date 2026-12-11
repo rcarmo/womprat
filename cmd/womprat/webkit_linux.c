@@ -25,6 +25,9 @@ typedef struct {
   WompratGTK *host;
   char *id;
   WebKitWebView *view;
+  GtkWidget *box, *find_bar, *find_entry, *find_status, *window;
+  GSimpleAction *open_tab, *open_window;
+  char *context_link;
   gboolean failed;
   GTlsCertificate *certificate;
   char *certificate_uri;
@@ -185,9 +188,91 @@ static void browser_zoom(BrowserTab *t, int direction) {
       MAX(0.3, MIN(3.0, webkit_web_view_get_zoom_level(t->view) + direction * 0.1));
   webkit_web_view_set_zoom_level(t->view, zoom);
 }
+static WebKitFindController *find_controller(BrowserTab *t) {
+  return webkit_web_view_get_find_controller(t->view);
+}
+static void find_closed(BrowserTab *t, gboolean focus) {
+  if (!gtk_widget_get_visible(t->find_bar)) return;
+  gtk_widget_hide(t->find_bar);
+  gtk_entry_set_text(GTK_ENTRY(t->find_entry), "");
+  if (focus) gtk_widget_grab_focus(GTK_WIDGET(t->view));
+}
+static void find_open(BrowserTab *t) {
+  gtk_widget_show(t->find_bar);
+  gtk_widget_grab_focus(t->find_entry);
+  gtk_editable_select_region(GTK_EDITABLE(t->find_entry), 0, -1);
+}
+static void find_changed(GtkEditable *entry, BrowserTab *t) {
+  const char *term = gtk_entry_get_text(GTK_ENTRY(entry));
+  gtk_label_set_text(GTK_LABEL(t->find_status), "");
+  if (*term)
+    webkit_find_controller_search(find_controller(t), term,
+        WEBKIT_FIND_OPTIONS_CASE_INSENSITIVE | WEBKIT_FIND_OPTIONS_WRAP_AROUND,
+        G_MAXUINT);
+  else
+    webkit_find_controller_search_finish(find_controller(t));
+}
+static void find_failed(WebKitFindController *controller, BrowserTab *t) {
+  if (gtk_widget_get_visible(t->find_bar) && *gtk_entry_get_text(GTK_ENTRY(t->find_entry)))
+    gtk_label_set_text(GTK_LABEL(t->find_status), "No matches");
+}
+static void find_found(WebKitFindController *controller, guint count, BrowserTab *t) {
+  gtk_label_set_text(GTK_LABEL(t->find_status), "");
+}
+static void find_step(BrowserTab *t, gboolean previous) {
+  if (!*gtk_entry_get_text(GTK_ENTRY(t->find_entry))) return;
+  if (previous) webkit_find_controller_search_previous(find_controller(t));
+  else webkit_find_controller_search_next(find_controller(t));
+}
+static void find_next(GtkButton *button, BrowserTab *t) { find_step(t, FALSE); }
+static void find_previous(GtkButton *button, BrowserTab *t) { find_step(t, TRUE); }
+static void find_dismiss(GtkButton *button, BrowserTab *t) { find_closed(t, TRUE); }
+static gboolean find_key(GtkWidget *widget, GdkEventKey *event, BrowserTab *t) {
+  if (event->keyval == GDK_KEY_Escape) { find_closed(t, TRUE); return TRUE; }
+  if (widget == t->find_entry && (event->keyval == GDK_KEY_Return || event->keyval == GDK_KEY_KP_Enter)) {
+    find_step(t, (event->state & GDK_SHIFT_MASK) != 0);
+    return TRUE;
+  }
+  return FALSE;
+}
+static void build_browser_box(BrowserTab *t) {
+  t->box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+  g_object_ref_sink(t->box);
+  t->find_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+  t->find_entry = gtk_entry_new();
+  gtk_entry_set_placeholder_text(GTK_ENTRY(t->find_entry), "Find in page");
+  gtk_entry_set_max_length(GTK_ENTRY(t->find_entry), 1024);
+  atk_object_set_name(gtk_widget_get_accessible(t->find_entry), "Find in page");
+  t->find_status = gtk_label_new("");
+  GtkWidget *previous = gtk_button_new_with_label("Previous");
+  GtkWidget *next = gtk_button_new_with_label("Next");
+  GtkWidget *close = gtk_button_new_with_label("Close");
+  gtk_box_pack_start(GTK_BOX(t->find_bar), t->find_entry, TRUE, TRUE, 0);
+  GtkWidget *controls[] = {t->find_status, previous, next, close};
+  for (guint i = 0; i < G_N_ELEMENTS(controls); i++)
+    gtk_box_pack_start(GTK_BOX(t->find_bar), controls[i], FALSE, FALSE, 0);
+  g_signal_connect(t->find_entry, "changed", G_CALLBACK(find_changed), t);
+  g_signal_connect(t->find_entry, "key-press-event", G_CALLBACK(find_key), t);
+  g_signal_connect(t->find_bar, "key-press-event", G_CALLBACK(find_key), t);
+  g_signal_connect(previous, "clicked", G_CALLBACK(find_previous), t);
+  g_signal_connect(next, "clicked", G_CALLBACK(find_next), t);
+  g_signal_connect(close, "clicked", G_CALLBACK(find_dismiss), t);
+  g_signal_connect(find_controller(t), "failed-to-find-text", G_CALLBACK(find_failed), t);
+  g_signal_connect(find_controller(t), "found-text", G_CALLBACK(find_found), t);
+  gtk_widget_show_all(t->find_bar);
+  gtk_widget_hide(t->find_bar);
+  gtk_widget_set_no_show_all(t->find_bar, TRUE);
+  gtk_box_pack_start(GTK_BOX(t->box), t->find_bar, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(t->box), GTK_WIDGET(t->view), TRUE, TRUE, 0);
+  gtk_widget_show(GTK_WIDGET(t->view));
+}
 static gboolean browser_key(GtkWidget *widget,GdkEventKey *event,gpointer p){
   BrowserTab *t=p;
   if((event->state&GDK_CONTROL_MASK) && !(event->state&GDK_MOD1_MASK)){
+    if (!(event->state & (GDK_SHIFT_MASK | GDK_SUPER_MASK)) && event->keyval == GDK_KEY_f) {
+      find_open(t);
+      return TRUE;
+    }
     if(event->keyval==GDK_KEY_plus||event->keyval==GDK_KEY_equal||event->keyval==GDK_KEY_KP_Add){browser_zoom(t,1);return TRUE;}
     if(event->keyval==GDK_KEY_minus||event->keyval==GDK_KEY_underscore||event->keyval==GDK_KEY_KP_Subtract){browser_zoom(t,-1);return TRUE;}
     if(event->keyval==GDK_KEY_0||event->keyval==GDK_KEY_parenright||event->keyval==GDK_KEY_KP_0){browser_zoom(t,0);return TRUE;}
@@ -214,7 +299,7 @@ static void layout(WompratGTK *h) {
   g_hash_table_iter_init(&i, h->tabs);
   while (g_hash_table_iter_next(&i, &key, &value)) {
     BrowserTab *t = value;
-    gtk_widget_set_margin_top(GTK_WIDGET(t->view),h->chrome);
+    if (!t->window) gtk_widget_set_margin_top(t->box,h->chrome);
   }
 }
 static void allocated(GtkWidget *w, GtkAllocation *a, gpointer p) { layout(p); }
@@ -229,6 +314,7 @@ static void report(BrowserTab *t, int event, const char *detail, int ok) {
 static void load(WebKitWebView *v, WebKitLoadEvent event, gpointer p) {
   BrowserTab *t = p;
   if (event == WEBKIT_LOAD_STARTED) {
+    find_closed(t, FALSE);
     t->failed = FALSE;
     report(t, 1, NULL, 1);
   }
@@ -318,12 +404,49 @@ static void terminated(WebKitWebView *v,
                        WebKitWebProcessTerminationReason reason, gpointer p) {
   report(p, 3, "Browser renderer exited. Reload this tab.", 0);
 }
+static void menu_open_link(GSimpleAction *action, GVariant *parameter, BrowserTab *t) {
+  if (t->context_link)
+    goWompratEvent(t->host->handle, t->id, action == t->open_tab ? WOMPRAT_LINK_NEW_TAB : WOMPRAT_LINK_NEW_WINDOW,
+                  "", t->context_link, 1, 0);
+}
+static gboolean link_menu(WebKitWebView *view, WebKitContextMenu *menu, GdkEvent *event,
+                          WebKitHitTestResult *hit, BrowserTab *t) {
+  g_clear_pointer(&t->context_link, g_free);
+  if (!webkit_hit_test_result_context_is_link(hit)) return FALSE;
+  const char *uri = webkit_hit_test_result_get_link_uri(hit);
+  if (!uri || (!g_str_has_prefix(uri,"http://") && !g_str_has_prefix(uri,"https://")))
+    return FALSE;
+  t->context_link = g_strdup(uri);
+  for (GList *i = webkit_context_menu_get_items(menu); i; i = i->next) {
+    if (webkit_context_menu_item_get_stock_action(i->data) == WEBKIT_CONTEXT_MENU_ACTION_OPEN_LINK_IN_NEW_WINDOW) {
+      webkit_context_menu_remove(menu, i->data);
+      break;
+    }
+  }
+  webkit_context_menu_prepend(menu, webkit_context_menu_item_new_from_gaction(
+      G_ACTION(t->open_window), "Open Link in New Window", NULL));
+  webkit_context_menu_prepend(menu, webkit_context_menu_item_new_from_gaction(
+      G_ACTION(t->open_tab), "Open Link in New Tab", NULL));
+  return FALSE;
+}
+static gboolean secondary_close(GtkWidget *window, GdkEvent *event, BrowserTab *t) {
+  goWompratEvent(t->host->handle, t->id, WOMPRAT_WINDOW_CLOSED, "", "", 1, 0);
+  return TRUE;
+}
 static void tab_free(gpointer p) {
   BrowserTab *t = p;
   g_signal_handlers_disconnect_by_data(t->view, t);
   g_signal_handlers_disconnect_by_data(
       webkit_web_view_get_user_content_manager(t->view), t);
-  gtk_widget_destroy(GTK_WIDGET(t->view));
+  g_signal_handlers_disconnect_by_data(find_controller(t), t);
+  g_signal_handlers_disconnect_by_data(t->open_tab, t);
+  g_signal_handlers_disconnect_by_data(t->open_window, t);
+  g_object_unref(t->open_tab);
+  g_object_unref(t->open_window);
+  g_free(t->context_link);
+  if (t->window) gtk_widget_destroy(t->window);
+  gtk_widget_destroy(t->box);
+  g_object_unref(t->box);
   g_object_unref(t->view);
   if (t->certificate)
     g_object_unref(t->certificate);
@@ -516,7 +639,7 @@ void womprat_gtk_focus(WompratGTK *h) {
 }
 void womprat_gtk_tab(WompratGTK *h, const char *id, const char *url, int op) {
   BrowserTab *t = g_hash_table_lookup(h->tabs, id);
-  if (op == 0 && !t) {
+  if ((op == 0 || op == WOMPRAT_WINDOW_OPEN) && !t) {
     t = g_new0(BrowserTab, 1);
     t->host = h;
     t->id = g_strdup(id);
@@ -553,13 +676,31 @@ void womprat_gtk_tab(WompratGTK *h, const char *id, const char *url, int op) {
     g_signal_connect(t->view, "decide-policy", G_CALLBACK(policy), t);
     g_signal_connect(t->view, "web-process-terminated", G_CALLBACK(terminated),
                      t);
-    gtk_widget_set_halign(GTK_WIDGET(t->view),GTK_ALIGN_FILL);
-    gtk_widget_set_valign(GTK_WIDGET(t->view),GTK_ALIGN_FILL);
-    gtk_widget_set_hexpand(GTK_WIDGET(t->view),TRUE);
-    gtk_widget_set_vexpand(GTK_WIDGET(t->view),TRUE);
-    gtk_overlay_add_overlay(GTK_OVERLAY(h->layout),GTK_WIDGET(t->view));
+    t->open_tab = g_simple_action_new("open-link-in-tab", NULL);
+    t->open_window = g_simple_action_new("open-link-in-window", NULL);
+    g_signal_connect(t->open_tab, "activate", G_CALLBACK(menu_open_link), t);
+    g_signal_connect(t->open_window, "activate", G_CALLBACK(menu_open_link), t);
+    g_signal_connect(t->view, "context-menu", G_CALLBACK(link_menu), t);
+    build_browser_box(t);
+    gtk_widget_set_halign(t->box,GTK_ALIGN_FILL);
+    gtk_widget_set_valign(t->box,GTK_ALIGN_FILL);
+    gtk_widget_set_hexpand(t->box,TRUE);
+    gtk_widget_set_vexpand(t->box,TRUE);
     g_hash_table_insert(h->tabs, g_strdup(id), t);
-    layout(h);
+    if (op == WOMPRAT_WINDOW_OPEN) {
+      t->window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+      gtk_window_set_title(GTK_WINDOW(t->window), "Womprat Browser");
+      gtk_window_set_default_size(GTK_WINDOW(t->window), 1000, 720);
+      g_signal_connect(t->window, "delete-event", G_CALLBACK(secondary_close), t);
+      gtk_container_add(GTK_CONTAINER(t->window), t->box);
+      gtk_widget_show(t->box);
+      gtk_widget_show(t->window);
+      gtk_widget_grab_focus(GTK_WIDGET(t->view));
+      webkit_web_view_load_uri(t->view, url);
+    } else {
+      gtk_overlay_add_overlay(GTK_OVERLAY(h->layout),t->box);
+      layout(h);
+    }
   }
   if (op == 7) {
     g_free(h->active);
@@ -567,8 +708,10 @@ void womprat_gtk_tab(WompratGTK *h, const char *id, const char *url, int op) {
     GHashTableIter i;
     gpointer k, v;
     g_hash_table_iter_init(&i, h->tabs);
-    while (g_hash_table_iter_next(&i, &k, &v))
-      gtk_widget_hide(GTK_WIDGET(((BrowserTab *)v)->view));
+    while (g_hash_table_iter_next(&i, &k, &v)) {
+      BrowserTab *tab = v;
+      if (!tab->window) gtk_widget_hide(tab->box);
+    }
     layout(h);
     // JS focus inside a terminal/settings document is not enough when GTK's
     // keyboard focus still belongs to the hidden native content WebView.
@@ -593,13 +736,13 @@ void womprat_gtk_tab(WompratGTK *h, const char *id, const char *url, int op) {
   case 5: {
     womprat_gtk_tab(h, "", "", 7);
     h->active = g_strdup(id);
-    gtk_widget_show(GTK_WIDGET(t->view));
+    gtk_widget_show(t->box);
     layout(h);
     gtk_widget_grab_focus(GTK_WIDGET(t->view));
     break;
   }
   case 6:
-    gtk_widget_hide(GTK_WIDGET(t->view));
+    gtk_widget_hide(t->box);
     break;
   case 8:
     g_hash_table_remove(h->tabs, id);
@@ -621,6 +764,12 @@ void womprat_gtk_tab(WompratGTK *h, const char *id, const char *url, int op) {
     break;
   case 11: case 12: case 13:
     browser_zoom(t, op - 12);
+    break;
+  case WOMPRAT_TAB_FIND:
+    find_open(t);
+    break;
+  case WOMPRAT_WINDOW_TITLE:
+    if (t->window) gtk_window_set_title(GTK_WINDOW(t->window), url);
     break;
   }
 }

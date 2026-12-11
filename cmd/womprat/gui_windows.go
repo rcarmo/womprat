@@ -25,6 +25,8 @@ var (
 	procTranslateMessage    = hostUser32.NewProc("TranslateMessage")
 	procDispatchMessageW    = hostUser32.NewProc("DispatchMessageW")
 	procPostQuitMessage     = hostUser32.NewProc("PostQuitMessage")
+	procPostHostMessage     = hostUser32.NewProc("PostMessageW")
+	procSetHostTitle        = hostUser32.NewProc("SetWindowTextW")
 	procSetFocus            = hostUser32.NewProc("SetFocus")
 )
 
@@ -71,6 +73,7 @@ func registerChildClass() error {
 
 const (
 	wmDestroy          = 0x0002
+	wmClose            = 0x0010
 	wmSize             = 0x0005
 	wmExitSizeMove     = 0x0232
 	wmDpiChanged       = 0x02E0
@@ -102,49 +105,126 @@ type msg struct {
 	Pt      struct{ X, Y int32 }
 }
 
-var activeHost *nativeContentManager
+// This state is owned by the UI thread, including all host callbacks.
+var (
+	activeHost                                 *nativeContentManager
+	primaryHost                                uintptr
+	browserWindows                             = map[uintptr]*nativeContentView{}
+	creatingBrowserWindow, primaryClosePending bool
+	hostClassName                              *uint16
+)
 
 func hostWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 	switch msg {
 	case wmSize, wmExitSizeMove, wmDpiChanged:
-		if activeHost != nil {
+		if v := browserWindows[hwnd]; v != nil {
+			v.resize()
+		} else if hwnd == primaryHost && activeHost != nil {
 			activeHost.resizeAll()
 			activeHost.notifyShellResize()
 		}
 		return 0
+	case wmClose:
+		if hwnd == primaryHost {
+			// WebView2 embedding pumps messages; don't let its loop consume WM_QUIT.
+			if creatingBrowserWindow {
+				primaryClosePending = true
+				return 0
+			}
+			for window := range browserWindows {
+				closeBrowserWindow(window)
+			}
+		} else if browserWindows[hwnd] != nil {
+			closeBrowserWindow(hwnd)
+			return 0
+		}
 	case wmDestroy:
-		procPostQuitMessage.Call(0)
+		if hwnd == primaryHost {
+			procPostQuitMessage.Call(0)
+		}
 		return 0
 	}
 	r, _, _ := procDefWindowProcW.Call(hwnd, msg, wParam, lParam)
 	return r
 }
 
-func createHostWindow(title string, width, height int) (uintptr, error) {
+func createHostWindow(title string, width, height int, visible bool) (uintptr, error) {
 	var hinstance windows.Handle
 	if err := windows.GetModuleHandleEx(0, nil, &hinstance); err != nil {
 		return 0, fmt.Errorf("get module handle: %w", err)
 	}
-	className, err := windows.UTF16PtrFromString("womprat-host")
-	if err != nil {
-		return 0, fmt.Errorf("host class name: %w", err)
-	}
-	wc := wndClassExW{CbSize: uint32(unsafe.Sizeof(wndClassExW{})), HInstance: hinstance, LpszClassName: className, LpfnWndProc: windows.NewCallback(hostWndProc), HbrBackground: darkBrush()}
-	ret, _, err := procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
-	if ret == 0 && err != windows.ERROR_CLASS_ALREADY_EXISTS {
-		return 0, fmt.Errorf("register host class: %w", err)
+	if hostClassName == nil {
+		className, err := windows.UTF16PtrFromString("womprat-host")
+		if err != nil {
+			return 0, err
+		}
+		wc := wndClassExW{CbSize: uint32(unsafe.Sizeof(wndClassExW{})), HInstance: hinstance, LpszClassName: className, LpfnWndProc: windows.NewCallback(hostWndProc), HbrBackground: darkBrush()}
+		ret, _, err := procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
+		if ret == 0 && err != windows.ERROR_CLASS_ALREADY_EXISTS {
+			return 0, fmt.Errorf("register host class: %w", err)
+		}
+		hostClassName = className
 	}
 	windowName, err := windows.UTF16PtrFromString(title)
 	if err != nil {
 		return 0, fmt.Errorf("host window title: %w", err)
 	}
-	hwnd, _, err := procCreateWindowExWHost.Call(0, uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(windowName)), wsOverlappedWindow,
+	hwnd, _, err := procCreateWindowExWHost.Call(0, uintptr(unsafe.Pointer(hostClassName)), uintptr(unsafe.Pointer(windowName)), wsOverlappedWindow,
 		cwUseDefault, cwUseDefault, uintptr(width), uintptr(height), 0, 0, uintptr(hinstance), 0)
 	if hwnd == 0 {
 		return 0, fmt.Errorf("create host window: %w", err)
 	}
-	showHostWindow(hwnd)
+	if visible {
+		showHostWindow(hwnd)
+	}
 	return hwnd, nil
+}
+
+func closeBrowserWindow(hwnd uintptr) {
+	if v := browserWindows[hwnd]; v != nil {
+		delete(browserWindows, hwnd)
+		v.Destroy()
+		procDestroyWindow.Call(hwnd)
+	}
+}
+
+func (m *nativeContentManager) openBrowserWindow(raw string) {
+	target := browserLink(raw)
+	if target == nil || creatingBrowserWindow || len(browserWindows) >= maxBrowserWindows {
+		return
+	}
+	creatingBrowserWindow = true
+	defer func() {
+		creatingBrowserWindow = false
+		if primaryClosePending {
+			primaryClosePending = false
+			procPostHostMessage.Call(primaryHost, wmClose, 0, 0)
+		}
+	}()
+	hwnd, err := createHostWindow(browserWindowTitle(target.String()), 1000, 720, false)
+	if err != nil {
+		log.Printf("browser window: %v", err)
+		return
+	}
+	applyDarkModeToHWND(hwnd)
+	applyAppIconToHWND(hwnd)
+	view, err := newNativeContentView(hwnd, m.dataPath, newTabID("window"), nil, m.tsConnected, m.prepareDownload, m.linkMenuAction)
+	if err != nil || primaryClosePending {
+		if view != nil {
+			view.Destroy()
+		}
+		procDestroyWindow.Call(hwnd)
+		if err != nil {
+			log.Printf("browser window: %v", err)
+		}
+		return
+	}
+	view.downloadShell = m.shell
+	browserWindows[hwnd] = view
+	view.Navigate(target.String())
+	view.Show()
+	showHostWindow(hwnd)
+	view.edge.Focus()
 }
 
 func showHostWindow(hwnd uintptr) {
@@ -193,10 +273,11 @@ func uintptrToPointer(u uintptr) unsafe.Pointer {
 
 func runGUI(app *App, shellURL string) {
 	log.Printf("gui: creating native host window")
-	host, err := createHostWindow("womprat", 1200, 800)
+	host, err := createHostWindow("womprat", 1200, 800, true)
 	if err != nil {
 		log.Fatal(err)
 	}
+	primaryHost = host
 	log.Printf("gui: host hwnd=0x%x", host)
 	applyDarkModeToHWND(host)
 	applyAppIconToHWND(host)
@@ -222,6 +303,23 @@ func runGUI(app *App, shellURL string) {
 	} else {
 		contentViews.tsConnected = app.tailscaleConnected
 		contentViews.prepareDownload = app.createDownloadTicket
+		contentViews.findOnTab = app.findInPage
+		contentViews.linkMenuAction = func(source *nativeContentView, raw string, newWindow bool) {
+			// Leave the COM callback before creating another controller or changing tabs.
+			w.Dispatch(func() {
+				if source.hwnd == 0 || !app.canOpenBrowserLink(source.tabID, source.secondary()) {
+					return
+				}
+				if source.secondary() && browserWindows[source.parent] != source {
+					return
+				}
+				if newWindow {
+					contentViews.openBrowserWindow(raw)
+				} else if target := browserLink(raw); target != nil {
+					app.newBrowserTab(target.String())
+				}
+			})
+		}
 		app.contentViews = contentViews
 		activeHost = contentViews
 		contentViews.HideAll()
@@ -249,6 +347,7 @@ func runGUI(app *App, shellURL string) {
 		}
 	})
 	w.Bind("womprat_browserZoom", app.zoomBrowser)
+	w.Bind("womprat_findInPage", app.findInPage)
 	w.Bind("womprat_browserReload", func() {
 		log.Printf("hotkey: browserReload (active=%s)", app.activeTab)
 		if view := app.activeContentView(); view != nil {

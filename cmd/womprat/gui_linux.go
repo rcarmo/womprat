@@ -62,7 +62,27 @@ type linuxContentManager struct {
 type linuxContentView struct {
 	manager     *linuxContentManager
 	id          string
+	secondary   bool
 	certificate certificateDecision
+}
+
+func (m *linuxContentManager) openBrowserWindow(raw string) {
+	target := browserLink(raw)
+	if target == nil {
+		return
+	}
+	open := 0
+	for _, view := range m.views {
+		if view.secondary {
+			open++
+		}
+	}
+	if open >= maxBrowserWindows {
+		return
+	}
+	id := newTabID("window")
+	m.views[id] = &linuxContentView{manager: m, id: id, secondary: true}
+	m.call(id, target.String(), C.WOMPRAT_WINDOW_OPEN)
 }
 
 func (m *linuxContentManager) call(id, url string, op int) {
@@ -99,6 +119,7 @@ func (v *linuxContentView) Reload()              { v.certificate.clear(); v.mana
 func (v *linuxContentView) Zoom(direction int) {
 	v.manager.call(v.id, "", 12+direction)
 }
+func (v *linuxContentView) Find()    { v.manager.call(v.id, "", C.WOMPRAT_TAB_FIND) }
 func (v *linuxContentView) Show()    { v.manager.Show(v.id) }
 func (v *linuxContentView) Hide()    { v.manager.call(v.id, "", 6) }
 func (v *linuxContentView) Destroy() { v.manager.Destroy(v.id) }
@@ -173,8 +194,45 @@ func goWompratEvent(handle C.uintptr_t, id *C.char, event C.int, uri, detail *C.
 	m := cgo.Handle(handle).Value().(*linuxContentManager)
 	tab := C.GoString(id)
 	url, text := C.GoString(uri), C.GoString(detail)
-	if m.views[tab] == nil {
+	view := m.views[tab]
+	if view == nil {
 		return
+	}
+	switch int(event) {
+	case C.WOMPRAT_LINK_NEW_TAB, C.WOMPRAT_LINK_NEW_WINDOW:
+		m.dispatch(func() {
+			if m.views[tab] != view || !m.app.canOpenBrowserLink(tab, view.secondary) {
+				return
+			}
+			if target := browserLink(text); target != nil {
+				if int(event) == C.WOMPRAT_LINK_NEW_TAB {
+					m.app.newBrowserTab(target.String())
+				} else {
+					m.openBrowserWindow(target.String())
+				}
+			}
+		})
+		return
+	case C.WOMPRAT_WINDOW_CLOSED: // Close outside the GTK delete-event stack.
+		m.dispatch(func() {
+			if m.views[tab] == view && view.secondary {
+				m.Destroy(tab)
+			}
+		})
+		return
+	}
+	if view.secondary {
+		switch int(event) {
+		case 1, 2, 3:
+			title := browserWindowTitle(url)
+			if int(event) == 3 && ok == 0 {
+				title = "Navigation failed — " + title
+			}
+			m.call(tab, title, C.WOMPRAT_WINDOW_TITLE)
+			return
+		case 5, 7: // No certificate consent or favicon routing through the main tab UI.
+			return
+		}
 	}
 	switch int(event) {
 	case 1:
@@ -278,6 +336,19 @@ func (m *linuxContentManager) handleMessage(tab, message string) {
 			return
 		}
 		if action := parseHotkeyMessage(message); action != "" {
+			if m.views[tab].secondary {
+				switch action {
+				case "find":
+					m.views[tab].Find()
+				case "reload":
+					m.views[tab].Reload()
+				case "back":
+					m.views[tab].GoBack()
+				case "forward":
+					m.views[tab].GoForward()
+				}
+				return
+			}
 			m.app.mu.Lock()
 			active := m.app.activeTab == tab
 			m.app.mu.Unlock()
@@ -292,6 +363,9 @@ func (m *linuxContentManager) handleMessage(tab, message string) {
 			} else {
 				m.call(tab, url, 10)
 			}
+			return
+		}
+		if m.views[tab].secondary {
 			return
 		}
 		title, icon := parseTitleMessage(message)
@@ -400,6 +474,8 @@ func (m *linuxContentManager) handleMessage(tab, message string) {
 			return
 		case "focusShell":
 			m.dispatch(func() { C.womprat_gtk_focus(m.host) })
+		case "findInPage":
+			m.app.findInPage(arg(0))
 		case "browserZoom":
 			m.app.zoomBrowser(integer(0))
 		case "browserBack", "browserForward", "browserReload":
@@ -427,7 +503,7 @@ func (m *linuxContentManager) handleMessage(tab, message string) {
 const linuxShellBridgeJS = `(function(){
 let sequence=0;const pending=new Map();
 window.__wompratResolve=function(id,value){const resolve=pending.get(id);if(resolve){pending.delete(id);resolve(value)}};
-for(const name of ['shellReady','getTabs','getNetworkState','newBrowser','navigate','switchTab','closeTab','reorderTab','forgetTab','registerLocalTab','newTerminal','newVNC','newRDP','openSettings','goHome','clearActiveTab','updateTitle','setChromeHeight','focusShell','browserBack','browserForward','browserReload','browserZoom','proceedCertificate']){
+for(const name of ['shellReady','getTabs','getNetworkState','newBrowser','navigate','switchTab','closeTab','reorderTab','forgetTab','registerLocalTab','newTerminal','newVNC','newRDP','openSettings','goHome','clearActiveTab','updateTitle','setChromeHeight','focusShell','browserBack','browserForward','browserReload','browserZoom','findInPage','proceedCertificate']){
 window['womprat_'+name]=function(...args){return new Promise(resolve=>{const id=++sequence;pending.set(id,resolve);window.__wompratNativeSend(JSON.stringify({id,name,args}))})};
 }
 })();`

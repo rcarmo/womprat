@@ -66,17 +66,18 @@ test('clipboard write rejection is contained', async () => {
   }
 });
 
-function zoomHotkeys(type, session) {
- const events=new Map(),native=[];
- const state={activeTab:'tab',tabs:[{id:'tab',type}]};
+function zoomHotkeys(type, session, url='https://example.test/') {
+ const events=new Map(),native=[],find=[];
+ const state={activeTab:'tab',tabs:[{id:'tab',type,url}]};
  const begin=source.indexOf('function adjustActiveContentZoom(');
  const end=source.indexOf('function installShellControlHandlers()',begin);
  const keys=source.indexOf('function installBrowserHotkeys(');
  const keysEnd=source.indexOf('let lastURLBarNavigation',keys);
- const window=type==='browser'?{womprat_browserZoom:step=>native.push(step)}:{};
- const helpers=Function('state','terminalSessions','terminalAppearance','window','document',`let shellContentZoom=1;function applyShellContentZoom(){shellContentZoom=Math.max(.5,Math.min(3,shellContentZoom))};${source.slice(begin,end)};${source.slice(keys,keysEnd)};installBrowserHotkeys();return {shellZoom:()=>shellContentZoom}`)(
+ const window=type==='browser'?{womprat_browserZoom:step=>native.push(step),womprat_findInPage:id=>find.push(id)}:{};
+ const findHelpers=['activeTabObj','isBlankBrowserTab','findInPage'].map(name=>source.match(new RegExp(`function ${name}\\([^]*?\\n(?=function |window\\.)`))[0]).join('\n');
+ const helpers=Function('state','terminalSessions','terminalAppearance','window','document',`let shellContentZoom=1;function applyShellContentZoom(){shellContentZoom=Math.max(.5,Math.min(3,shellContentZoom))};${findHelpers};${source.slice(begin,end)};${source.slice(keys,keysEnd)};installBrowserHotkeys();return {shellZoom:()=>shellContentZoom}`)(
   state,new Map(session?[['tab',session]]:[]),{fontSize:14},window,{addEventListener:(name,fn)=>events.set(name,fn)});
- return {helpers,native,key:(key,code,shiftKey=false,ctrlKey=true,extra={})=>{
+ return {helpers,native,find,key:(key,code,shiftKey=false,ctrlKey=true,extra={})=>{
   const event={key,code,shiftKey,ctrlKey,altKey:false,metaKey:false,isComposing:false,preventDefault(){this.prevented=true},stopPropagation(){this.stopped=true},...extra};events.get('keydown')(event);return event;
  }};
 }
@@ -109,6 +110,22 @@ test('browser zoom routes native view from shell focus, including shifted reset'
  expect(h.key('+','Equal',false,true,{isComposing:true}).prevented).not.toBe(true);
 });
 
+test('Ctrl+F finds only in a live browser tab and preserves remote chords', () => {
+ const browser = zoomHotkeys('browser');
+ const handled = browser.key('f', 'KeyF');
+ expect(handled.prevented && handled.stopped).toBe(true);
+ expect(browser.find).toEqual(['tab']);
+ for (const [type, url] of [['browser', 'about:blank'], ['terminal'], ['vnc'], ['rdp'], ['settings']]) {
+  const h = zoomHotkeys(type, undefined, url);
+  expect(h.key('f', 'KeyF').prevented).not.toBe(true);
+  expect(h.find).toEqual([]);
+ }
+ expect(browser.key('f', 'KeyF', true).prevented).not.toBe(true);
+ expect(browser.key('f', 'KeyF', false, true, {altKey:true}).prevented).not.toBe(true);
+ expect(browser.key('f', 'KeyF', false, true, {isComposing:true}).prevented).not.toBe(true);
+ expect(browser.find).toEqual(['tab']);
+});
+
 test('shell content zoom and reset remain available outside native browser tabs',()=>{
  for(const type of ['settings','vnc','rdp']){
   const h=zoomHotkeys(type);h.key('+','Equal',true);expect(h.helpers.shellZoom()).toBe(1.1);
@@ -118,7 +135,7 @@ test('shell content zoom and reset remain available outside native browser tabs'
  }
 });
 
-test('injected content bridge consumes zoom once and forwards it to native host',()=>{
+test('injected content bridge consumes zoom and Find once and forwards them to native host',()=>{
  const bridge=readFileSync(new URL('../../cmd/womprat/browser_bridge.go',import.meta.url),'utf8').match(/const browserTitleReporterJS = `([\s\S]*?)`/)[1];
  const events=new Map(),messages=[];
  const document={title:'Fixture',head:{},addEventListener:(name,fn)=>events.set(name,fn),querySelectorAll:()=>[]};
@@ -128,5 +145,8 @@ test('injected content bridge consumes zoom once and forwards it to native host'
   const e={key,code,ctrlKey:true,shiftKey:true,preventDefault(){this.prevented=true},stopImmediatePropagation(){this.stopped=true}};
   events.get('keydown')(e);expect(e.prevented&&e.stopped).toBe(true);
  }
- expect(messages.filter(m=>m.wompratKey).map(m=>m.wompratArg)).toEqual(['in','out','reset','in','out','reset']);
+ expect(messages.filter(m=>m.wompratKey==='zoom').map(m=>m.wompratArg)).toEqual(['in','out','reset','in','out','reset']);
+ const f={key:'f',ctrlKey:true,preventDefault(){this.prevented=true},stopImmediatePropagation(){this.stopped=true}};
+ events.get('keydown')(f); expect(f.prevented && f.stopped).toBe(true);
+ expect(messages.filter(m=>m.wompratKey==='find')).toHaveLength(1);
 });

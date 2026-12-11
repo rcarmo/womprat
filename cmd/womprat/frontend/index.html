@@ -624,6 +624,7 @@ window.wompratOnHostResize = function() {
 window.wompratBrowserHotkey = function(action, arg) {
   switch (action) {
     case 'focusUrl': if (window.womprat_focusShell) window.womprat_focusShell(); focusAddress(true); break;
+    case 'find': findInPage(); break;
     case 'newTab': newBlankTab(); break;
     case 'closeTab': closeActiveShellTab(); break;
     // Browser nav goes straight to the native content view (Go is authoritative
@@ -638,6 +639,10 @@ window.wompratBrowserHotkey = function(action, arg) {
     case 'zoom': if (arg === 'reset') resetActiveContentZoom(); else if (arg === 'in' || arg === 'out') adjustActiveContentZoom(arg === 'in' ? 0.1 : -0.1); break;
   }
 };
+function findInPage() {
+  const tab = activeTabObj();
+  if (tab?.type === 'browser' && !isBlankBrowserTab(tab)) window.womprat_findInPage?.(tab.id);
+}
 window.wompratSetTabTitle = function(tabId, title) {
   window.wompratSetTabMeta(tabId, title, '');
 };
@@ -1923,6 +1928,10 @@ function installBrowserHotkeys(doc = document) {
     const ctrl = e.ctrlKey || e.metaKey;
     const active = state.tabs.find(t => t.id === state.activeTab);
     const terminalFocused = active?.type === 'terminal';
+    if (key === 'f' && ctrl && !e.altKey && !e.shiftKey && !e.isComposing &&
+        active?.type === 'browser' && !isBlankBrowserTab(active)) {
+      e.preventDefault(); e.stopPropagation(); findInPage(); return;
+    }
     // Shift produces '_' and ')' on common layouts; physical codes also
     // cover reset and keypad keys without stealing AltGr/remote Ctrl chords.
     if (ctrl && !e.altKey && !e.isComposing && (!terminalFocused || e.shiftKey)) {

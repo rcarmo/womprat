@@ -16,6 +16,10 @@ Ordinary control chords go to the remote shell. Use `Ctrl+Shift+T` for a new tab
 
 External HTTP/HTTPS content uses native WebView2 views on Windows and WebKitGTK views on Linux. Browser zoom uses `Ctrl++` / `Ctrl+=`, `Ctrl+-` and `Ctrl+0` (100% reset), from either page or address-bar focus. Shifted and numeric-keypad variants work too. Each native tab keeps its own zoom; Settings and shell content also accept zoom/reset when focused. Shell pages stay on the authenticated loopback origin. URL, title, favicon, history availability, tab order and loading/error state are synchronised with the shell. Failed navigation offers **Reload**, **Settings** and **Dismiss**.
 
+Press `Ctrl+F` in a browser page or its address bar to find text in that page. Use `Enter` or `Shift+Enter` for the next or previous match and `Esc` to close Find. On Windows, Find uses the current Microsoft Edge WebView2 Runtime. The shortcut is not intercepted in SSH terminals or remote desktops.
+
+Right-click a web link and choose **Open Link in New Tab** or **Open Link in New Window**. A new window displays a single page and shows its origin in the title. It shares the same browser profile and tailnet route as tabs but is not saved with the tab session. To request a certificate exception, open the link in a tab instead.
+
 Links with `target=_blank`, common `window.open()` calls and native popup requests open a Womprat tab by navigating to a URL. Popup POST bodies and opener-window JavaScript relationships are not retained.
 
 The managed downloader accepts HTTP/HTTPS, uses tsnet, saves under the current user's `Downloads` directory, sanitises filenames and chooses an unused name. It validates redirects, accepts URI fragments in redirect `Location` values and creates files exclusively. It stops before following a tenth redirect, allowing up to 9 redirect hops and 10 total requests, and runs one download at a time. Shutdown cancels an active download and waits up to two seconds for its partial-file cleanup; removal errors are logged.

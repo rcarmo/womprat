@@ -1222,7 +1222,7 @@ func TestBrowserUXAuditFixesArePresent(t *testing.T) {
 		"func parseBrowserActionMessage(raw string) (string, string)",
 		"window.womprat_newBrowser(%s)",
 		"v.prepareManagedDownload(targetURL, prepareDownload)",
-		"if !sameHTTPOrigin(v.url, targetURL) {",
+		"if !sameHTTPOrigin(v.edge.GetSource(), targetURL) {",
 		"window.triggerDownload(%s,%s)",
 	} {
 		if !strings.Contains(native, want) {

@@ -41,12 +41,17 @@ const browserTitleReporterJS = `(function(){
       return true;
     } catch(e){ reportBridgeError('browser action', e); return false; }
   }
+  function linkFor(e){ return e.target && e.target.closest ? e.target.closest('a[href]') : null; }
+  document.addEventListener('auxclick', function(e){
+    var a = linkFor(e);
+    if (e.isTrusted && e.button === 1 && a && browserAction('open', a.href)) e.preventDefault();
+  }, true);
   document.addEventListener('click', function(e){
     var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
     if (!a) return;
     if (a.hasAttribute('download')) {
       if (browserAction('download', a.href)) e.preventDefault();
-    } else if ((a.target || '').toLowerCase() === '_blank') {
+    } else if ((a.target || '').toLowerCase() === '_blank' || (e.isTrusted && (e.ctrlKey || e.metaKey))) {
       if (browserAction('open', a.href)) e.preventDefault();
     }
   }, true);
@@ -60,6 +65,9 @@ const browserTitleReporterJS = `(function(){
   document.addEventListener('keydown', function(e){
     var ctrl = e.ctrlKey || e.metaKey;
     var k = (e.key||'').toLowerCase();
+    if (ctrl && !e.altKey && !e.shiftKey && !e.isComposing && k==='f') {
+      e.preventDefault(); e.stopImmediatePropagation(); fire('find'); return;
+    }
     if (ctrl && !e.altKey && !e.isComposing) {
       var zoom;
       if(k==='+'||k==='='||e.code==='Equal'||e.code==='NumpadAdd')zoom='in';
@@ -132,18 +140,37 @@ func parseBrowserActionMessage(raw string) (string, string) {
 	if m.Action != "open" && m.Action != "download" {
 		return "", ""
 	}
-	parsed, err := url.Parse(strings.TrimSpace(m.URL))
-	if err != nil || parsed.Host == "" || parsed.User != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+	parsed := browserLink(m.URL)
+	if parsed == nil {
 		return "", ""
 	}
 	if m.Action == "download" && parsed.Fragment != "" {
 		return "", ""
 	}
-	if len(parsed.String()) > 4096 {
-		return "", ""
-	}
 	return m.Action, parsed.String()
 }
+
+// Native menu actions, like tab requests, only accept network web URLs.
+func browserLink(raw string) *url.URL {
+	raw = strings.TrimSpace(raw)
+	if len(raw) > 4096 {
+		return nil
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Hostname() == "" || parsed.User != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || len(parsed.String()) > 4096 {
+		return nil
+	}
+	return parsed
+}
+
+func browserWindowTitle(raw string) string {
+	if target := browserLink(raw); target != nil {
+		return target.Scheme + "://" + target.Host + " — Womprat"
+	}
+	return "Womprat Browser"
+}
+
+const maxBrowserWindows = 12
 
 func parseHotkeyMessage(raw string) string {
 	if len(raw) > maxWebViewMessage {

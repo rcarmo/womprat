@@ -71,6 +71,64 @@ if(process.env.WOMPRAT_GUI_FIXTURES==='1'){
  native('key','--clearmodifiers','ctrl+shift+0');
  for(let i=0;i<30&&Math.abs(Number(await query('String(innerWidth)',id))-1000)>1;i++)await Bun.sleep(100);
  assert(Math.abs(Number(await query('String(innerWidth)',id))-1000)<=1,'shifted reset works with content focus');
+ // Ctrl+F goes to the native view from page and shell focus. Finding a
+ // marker below the fold exercises the native WebKit search, not just the bar.
+ await query(`document.body.insertAdjacentHTML('beforeend',
+   '<p style="margin-top:1200px">womprat-find-fixture</p><p style="margin-top:1200px">womprat-find-fixture</p>');"markers"`,id);
+ const fullHeight=Number(await query('String(innerHeight)',id));
+ const nativeUntil=async (condition,message)=>{
+  for(let i=0;i<60;i++){if(await condition()){assert(true,message);return}await Bun.sleep(100)}
+  throw Error(message);
+ };
+ native('key','--clearmodifiers','ctrl+l');
+ await wait('String(document.activeElement?.id==="url-input")');
+ native('key','--clearmodifiers','ctrl+f');
+ await nativeUntil(async()=>Number(await query('String(innerHeight)',id))<fullHeight,'Ctrl+F from address bar opens the active native Find bar');
+ native('type','--clearmodifiers','womprat-find-fixture');
+ await nativeUntil(async()=>Number(await query('String(scrollY)',id))>600,'Find scrolls to the matching page text');
+ const firstMatch=Number(await query('String(scrollY)',id));
+ native('key','--clearmodifiers','Return');
+ await nativeUntil(async()=>Number(await query('String(scrollY)',id))>firstMatch+600,'Enter advances to the next page match');
+ native('key','--clearmodifiers','shift+Return');
+ await nativeUntil(async()=>Number(await query('String(scrollY)',id))<firstMatch+200,'Shift+Enter returns to the previous match');
+ native('key','--clearmodifiers','Escape');
+ await nativeUntil(async()=>Number(await query('String(innerHeight)',id))===fullHeight,'Escape closes Find and restores the page viewport');
+ native('key','--clearmodifiers','ctrl+f');
+ await nativeUntil(async()=>Number(await query('String(innerHeight)',id))<fullHeight,'Ctrl+F also opens Find from page focus');
+ native('key','--clearmodifiers','Escape');
+ await nativeUntil(async()=>Number(await query('String(innerHeight)',id))===fullHeight,'Find closes a second time');
+
+ const menuCount=async()=>Number(await query('String(document.querySelectorAll("#tab-list .tab").length)'));
+ const mainWindows=()=>{
+  const r=spawnSync('xdotool',['search','--onlyvisible','--name','^http://.* — Womprat$'],{encoding:'utf8'});
+  return r.stdout.trim().split('\n').filter(Boolean);
+ };
+ async function selectLinkMenu(second){
+  native('windowactivate','--sync',window);
+  await query('scrollTo(0,0);"scroll"',id);
+  const [x,y]=JSON.parse(await query('JSON.stringify((()=>{const r=document.getElementById("next").getBoundingClientRect();return [Math.floor(r.x+r.width/2),Math.floor(r.y+r.height/2)]})())',id));
+  const chrome=Number(await query('String(innerHeight)'))-Number(await query('String(innerHeight)',id));
+  native('mousemove','--window',window,String(x),String(y+chrome),'click','3');
+  await Bun.sleep(250);
+  native('key','--clearmodifiers',...(second?['Home','Down','Return']:['Home','Return']));
+ }
+ const beforeContext=await menuCount();
+ await selectLinkMenu(false);
+ await nativeUntil(async()=>await menuCount()===beforeContext+1,'Open Link in New Tab adds a tab to the main window');
+ assert(mainWindows().length===0,'Open Link in New Tab does not create a desktop window');
+ await query(`womprat_switchTab(${JSON.stringify(id)});"switch"`);
+ await wait(`String(document.querySelector('#tab-list .tab.active')?.dataset.tabId===${JSON.stringify(id)})`);
+ for(let n=1;n<=2;n++){
+  await selectLinkMenu(true);
+  await nativeUntil(()=>mainWindows().length===n,`Open Link in New Window creates separate desktop window ${n}`);
+ }
+ assert(await menuCount()===beforeContext+1,'Open Link in New Window does not add a main-window tab');
+ const [one,two]=mainWindows();
+ native('windowactivate','--sync',one,'key','--clearmodifiers','alt+F4');
+ await nativeUntil(()=>mainWindows().length===1 && mainWindows()[0]===two,'Closing an auxiliary window leaves the other window open');
+ native('windowactivate','--sync',two,'key','--clearmodifiers','alt+F4');
+ await nativeUntil(()=>mainWindows().length===0,'Closing auxiliary windows leaves the main window running');
+ native('windowactivate','--sync',window);
  await query('document.getElementById("next").click();"click"',id);
  for(let i=0;i<60;i++){if(await query('document.title',id)==='Native next')break;await Bun.sleep(100)}
  assert(await query('document.title',id)==='Native next','in-page link navigation stays in content tab');

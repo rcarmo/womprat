@@ -90,6 +90,8 @@ type nativeContentManager struct {
 	shell           shellWebView
 	tsConnected     func() bool
 	prepareDownload func(string, []*http.Cookie) (string, error)
+	linkMenuAction  func(*nativeContentView, string, bool)
+	findOnTab       func(string)
 	browserActive   string
 	views           map[string]*nativeContentView
 }
@@ -117,7 +119,7 @@ func (m *nativeContentManager) Ensure(tabID string) browserContentView {
 	// this same UI thread. Holding the lock across the pump self-deadlocks. We
 	// re-acquire only to publish the finished view.
 	log.Printf("content: Ensure %s -> creating new view (parent=0x%x dataPath=%q)", tabID, m.parent, m.dataPath)
-	v, err := newNativeContentView(m.parent, m.dataPath, tabID, m.shell, m.tsConnected, m.prepareDownload)
+	v, err := newNativeContentView(m.parent, m.dataPath, tabID, m.shell, m.tsConnected, m.prepareDownload, m.linkMenuAction)
 	if err != nil {
 		log.Printf("content WebView for %s unavailable: %v", tabID, err)
 		if m.shell != nil {
@@ -126,6 +128,7 @@ func (m *nativeContentManager) Ensure(tabID string) browserContentView {
 		return nilContentView{}
 	}
 	v.Hide()
+	v.findOnTab = m.findOnTab
 
 	m.mu.Lock()
 	if existing := m.views[tabID]; existing != nil {
@@ -281,6 +284,9 @@ type nativeContentView struct {
 	tabID                      string
 	url                        string
 	shell                      shellWebView
+	downloadShell              shellWebView
+	closeLinkMenu              func()
+	findOnTab                  func(string)
 	tsConnected                func() bool
 	edge                       *webview2edge.Chromium
 	certificate                certificateDecision
@@ -296,7 +302,7 @@ type nativeContentView struct {
 	networkDiagnosticError     string
 }
 
-func newNativeContentView(parent uintptr, dataPath, tabID string, shell shellWebView, tsConnected func() bool, prepareDownload func(string, []*http.Cookie) (string, error)) (*nativeContentView, error) {
+func newNativeContentView(parent uintptr, dataPath, tabID string, shell shellWebView, tsConnected func() bool, prepareDownload func(string, []*http.Cookie) (string, error), linkMenuAction func(*nativeContentView, string, bool)) (*nativeContentView, error) {
 	if err := registerChildClass(); err != nil {
 		return nil, err
 	}
@@ -306,7 +312,7 @@ func newNativeContentView(parent uintptr, dataPath, tabID string, shell shellWeb
 		return nil, fmt.Errorf("create content child window: %w", err)
 	}
 	log.Printf("content: %s child window hwnd=0x%x created; building WebView2 environment", tabID, hwnd)
-	cv := &nativeContentView{parent: parent, hwnd: hwnd, tabID: tabID, shell: shell, tsConnected: tsConnected}
+	cv := &nativeContentView{parent: parent, hwnd: hwnd, tabID: tabID, shell: shell, downloadShell: shell, tsConnected: tsConnected}
 	edge := webview2edge.NewChromium()
 	edge.DocumentTitleChangedCallback = func(title string) {
 		if clean := sanitizeBrowserTitle(title); clean != "" && cv.shell != nil {
@@ -327,22 +333,59 @@ func newNativeContentView(parent uintptr, dataPath, tabID string, shell shellWeb
 		cv.shell.Eval(fmt.Sprintf("window.wompratNavigationDone(%s,%s,false,%d,%s)", jsString(cv.tabID), jsString(""), kind, jsString(message)))
 	}
 	edge.NewWindowRequestedCallback = func(target string) {
+		if cv.secondary() && linkMenuAction != nil {
+			linkMenuAction(cv, target, false)
+			return
+		}
 		payload, _ := json.Marshal(map[string]string{"wompratBrowserAction": "open", "wompratURL": target})
 		if action, targetURL := parseBrowserActionMessage(string(payload)); action == "open" && cv.shell != nil {
 			cv.shell.Eval(fmt.Sprintf("window.womprat_newBrowser(%s)", jsString(targetURL)))
 		}
 	}
 	edge.MessageCallback = func(raw string) {
+		if action := parseHotkeyMessage(raw); action != "" && cv.secondary() {
+			switch action {
+			case "find":
+				cv.Find()
+			case "reload":
+				cv.Reload()
+			case "back":
+				cv.GoBack()
+			case "forward":
+				cv.GoForward()
+			case "zoom":
+				switch parseHotkeyArg(raw) {
+				case "in":
+					cv.Zoom(1)
+				case "out":
+					cv.Zoom(-1)
+				case "reset":
+					cv.Zoom(0)
+				}
+			}
+			return
+		}
 		if action := parseHotkeyMessage(raw); action != "" && cv.shell != nil {
+			if action == "find" {
+				if cv.findOnTab != nil {
+					cv.findOnTab(cv.tabID)
+				}
+				return
+			}
 			arg := parseHotkeyArg(raw)
 			log.Printf("content: hotkey %s arg=%q tab=%s", action, arg, cv.tabID)
 			cv.shell.Eval(fmt.Sprintf("window.wompratBrowserHotkey(%s,%s)", jsString(action), jsString(arg)))
 			return
 		}
-		if action, targetURL := parseBrowserActionMessage(raw); action != "" && cv.shell != nil {
+		if action, targetURL := parseBrowserActionMessage(raw); action != "" {
 			switch action {
 			case "open":
-				cv.shell.Eval(fmt.Sprintf("window.womprat_newBrowser(%s)", jsString(targetURL)))
+				if cv.secondary() && linkMenuAction != nil {
+					linkMenuAction(cv, targetURL, false)
+				}
+				if cv.shell != nil {
+					cv.shell.Eval(fmt.Sprintf("window.womprat_newBrowser(%s)", jsString(targetURL)))
+				}
 			case "download":
 				cv.prepareManagedDownload(targetURL, prepareDownload)
 			}
@@ -379,6 +422,18 @@ func newNativeContentView(parent uintptr, dataPath, tabID string, shell shellWeb
 		if cv.edge != nil {
 			cv.edge.Eval(browserTitleReporterJS)
 		}
+		if cv.secondary() && cv.edge != nil {
+			ok, _, _ := args.Result()
+			if ok {
+				cv.url = cv.edge.GetSource()
+			}
+			title := browserWindowTitle(cv.url)
+			if !ok {
+				title = "Navigation failed — " + browserWindowTitle(cv.navigationURL)
+			}
+			cv.setTitle(title)
+			return
+		}
 		if cv.shell != nil {
 			ok, code, resultErr := args.Result()
 			cv.navigationFailed = !ok
@@ -414,17 +469,22 @@ func newNativeContentView(parent uintptr, dataPath, tabID string, shell shellWeb
 		}
 	}
 	if !edge.Embed(hwnd) {
+		edge.Close()
 		procDestroyWindow.Call(hwnd)
 		return nil, fmt.Errorf("embed content WebView2")
 	}
 	log.Printf("content: %s WebView2 embedded", tabID)
 	cv.edge = edge
 	if edge.EventRegistrationError != nil {
+		edge.Close()
 		procDestroyWindow.Call(hwnd)
 		return nil, edge.EventRegistrationError
 	}
 	closeDiagnostics, diagErr := edge.EnableNavigationDiagnostics(func(uri string) {
 		cv.navigationURL = navigationTarget(uri)
+		if cv.secondary() {
+			cv.setTitle(browserWindowTitle(uri))
+		}
 		cv.navigationFailed = false
 		cv.navigationGetterError = ""
 		cv.chromiumError = ""
@@ -453,11 +513,22 @@ func newNativeContentView(parent uintptr, dataPath, tabID string, shell shellWeb
 	if err := edge.PutAreBrowserAcceleratorKeysEnabled(false); err != nil {
 		log.Printf("content: disable browser accelerator keys failed: %v", err)
 	}
+	if linkMenuAction != nil {
+		closeMenu, err := edge.InstallLinkMenu(func(raw string) bool { return browserLink(raw) != nil }, func(raw string, newWindow bool) { linkMenuAction(cv, raw, newWindow) })
+		if err != nil {
+			log.Printf("browser link menu: %v", err)
+		} else {
+			cv.closeLinkMenu = closeMenu
+		}
+	}
 	edge.Init(browserTitleReporterJS)
 	closeEvents, certErr := edge.EnableCertificateErrors(func(uri string) {
 		cv.certificate.starting(uri)
 		cv.reportCertificatePrompt()
 	}, func(info webview2edge.CertificateError) bool {
+		if cv.secondary() {
+			return false
+		}
 		if info.Diagnostic != "" {
 			cv.certificateDiagnostic = info.Diagnostic
 			cv.certificate.pending = certificatePrompt{}
@@ -489,6 +560,21 @@ func newNativeContentView(parent uintptr, dataPath, tabID string, shell shellWeb
 	return cv, nil
 }
 
+func (v *nativeContentView) secondary() bool { return v.shell == nil }
+
+func (v *nativeContentView) setTitle(title string) {
+	if text, err := windows.UTF16PtrFromString(title); err == nil {
+		procSetHostTitle.Call(v.parent, uintptr(unsafe.Pointer(text)))
+	}
+}
+
+func (v *nativeContentView) chromeInset() int32 {
+	if v.secondary() {
+		return 0
+	}
+	return chromePx(v.parent)
+}
+
 func (v *nativeContentView) resize() {
 	if v == nil || v.parent == 0 || v.hwnd == 0 {
 		return
@@ -501,7 +587,7 @@ func (v *nativeContentView) resize() {
 	if !ok {
 		return
 	}
-	chrome := chromePx(v.parent)
+	chrome := v.chromeInset()
 	width := r.Right - r.Left
 	height := r.Bottom - r.Top - chrome
 	if height < 0 {
@@ -514,26 +600,30 @@ func (v *nativeContentView) resize() {
 }
 
 func (v *nativeContentView) prepareManagedDownload(targetURL string, prepare func(string, []*http.Cookie) (string, error)) {
-	if v.edge == nil || v.shell == nil || prepare == nil {
+	shell := v.downloadShell
+	if v.edge == nil || shell == nil || prepare == nil {
 		return
 	}
-	if !sameHTTPOrigin(v.url, targetURL) {
-		v.shell.Eval(fmt.Sprintf("window.triggerDownload(%s)", jsString(targetURL)))
+	if !sameHTTPOrigin(v.edge.GetSource(), targetURL) {
+		shell.Eval(fmt.Sprintf("window.triggerDownload(%s)", jsString(targetURL)))
 		return
 	}
 	if err := v.edge.GetCookies(targetURL, func(cookies []*http.Cookie, err error) {
+		if v.hwnd == 0 {
+			return
+		}
 		if err != nil {
-			v.shell.Eval(fmt.Sprintf("window.wompratDownloadError(%s)", jsString("Could not read browser cookies: "+err.Error())))
+			shell.Eval(fmt.Sprintf("window.wompratDownloadError(%s)", jsString("Could not read browser cookies: "+err.Error())))
 			return
 		}
 		ticket, err := prepare(targetURL, cookies)
 		if err != nil {
-			v.shell.Eval(fmt.Sprintf("window.wompratDownloadError(%s)", jsString("Could not prepare download: "+err.Error())))
+			shell.Eval(fmt.Sprintf("window.wompratDownloadError(%s)", jsString("Could not prepare download: "+err.Error())))
 			return
 		}
-		v.shell.Eval(fmt.Sprintf("window.triggerDownload(%s,%s)", jsString(targetURL), jsString(ticket)))
+		shell.Eval(fmt.Sprintf("window.triggerDownload(%s,%s)", jsString(targetURL), jsString(ticket)))
 	}); err != nil {
-		v.shell.Eval(fmt.Sprintf("window.wompratDownloadError(%s)", jsString("Could not read browser cookies: "+err.Error())))
+		shell.Eval(fmt.Sprintf("window.wompratDownloadError(%s)", jsString("Could not read browser cookies: "+err.Error())))
 	}
 }
 
@@ -560,6 +650,19 @@ func (v *nativeContentView) GoForward() {
 		v.edge.GoForward()
 	}
 }
+func (v *nativeContentView) Find() {
+	if v.edge == nil {
+		return
+	}
+	v.edge.Focus()
+	if err := v.edge.ShowFind(); err != nil {
+		log.Printf("find in page: %v", err)
+		if v.shell != nil {
+			v.shell.Eval(fmt.Sprintf("window.wompratContentError(%s,%s)", jsString(v.tabID), jsString(err.Error())))
+		}
+	}
+}
+
 func (v *nativeContentView) Zoom(direction int) {
 	if v.edge == nil {
 		return
@@ -602,7 +705,7 @@ func (v *nativeContentView) Show() {
 		if !ok {
 			return
 		}
-		chrome := chromePx(v.parent)
+		chrome := v.chromeInset()
 		width := r.Right - r.Left
 		height := r.Bottom - r.Top - chrome
 		if height < 0 {
@@ -634,6 +737,13 @@ func (v *nativeContentView) Destroy() {
 		if v.closeNavigationDiagnostics != nil {
 			v.closeNavigationDiagnostics()
 			v.closeNavigationDiagnostics = nil
+		}
+		if v.closeLinkMenu != nil {
+			v.closeLinkMenu()
+			v.closeLinkMenu = nil
+		}
+		if v.edge != nil {
+			v.edge.Close()
 		}
 		procDestroyWindow.Call(v.hwnd)
 		v.hwnd = 0

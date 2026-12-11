@@ -617,3 +617,23 @@ func (e *Chromium) Focus() {
 	}
 	_ = e.controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC)
 }
+
+// Close closes an embedded controller on its owning thread, before the HWND
+// or the Go handlers registered on it are destroyed.
+func (e *Chromium) Close() {
+	if e.controller != nil {
+		e.controller.vtbl.Close.Call(uintptr(unsafe.Pointer(e.controller)))
+	}
+	if e.webview != nil {
+		e.webview.vtbl.Release.Call(uintptr(unsafe.Pointer(e.webview)))
+		e.webview = nil
+	}
+	if e.controller != nil {
+		e.controller.vtbl.Release.Call(uintptr(unsafe.Pointer(e.controller)))
+		e.controller = nil
+	}
+	if e.environment != nil {
+		e.environment.vtbl.Release.Call(uintptr(unsafe.Pointer(e.environment)))
+		e.environment = nil
+	}
+}
