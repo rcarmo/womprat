@@ -2127,6 +2127,7 @@ async function removeRecentTab(tab, button) {
   } finally { button.disabled = false; }
 }
 const recentCards = new Map();
+let recentRenderID = 0;
 function showRecentEmpty(list, message) {
   let empty = list.firstElementChild;
   if (empty?.className !== 'recent-empty') {
@@ -2163,14 +2164,16 @@ function createRecentCard(tab) {
 }
 function updateRecentCard(card, tab) {
   card.tab = tab;
-  const name = tab.title || tab.host || tab.url;
+  const name = tab.title || tab.host || tab.url || '';
+  if (card.name !== name) {
+    card.name = name;
+    card.title.textContent = name || 'Untitled';
+    card.remove.setAttribute('aria-label', `Remove ${name || 'item'} from Recent`);
+  }
   const detail = tab.type === 'terminal'
     ? `${tab.user || 'root'}@${tab.host}:${tab.port || 22}`
     : (tab.url || '');
-  const label = `Remove ${name || 'item'} from Recent`;
-  if (card.title.textContent !== (name || 'Untitled')) card.title.textContent = name || 'Untitled';
   if (card.detail.textContent !== detail) card.detail.textContent = detail;
-  if (card.remove.getAttribute('aria-label') !== label) card.remove.setAttribute('aria-label', label);
   const glyph = tab.type === 'terminal' ? 'terminal' : 'globe';
   const favicon = tab.type === 'browser' ? sanitizeFaviconURL(tab.favicon) : '';
   if (card.iconKey === (favicon || glyph)) return;
@@ -2197,15 +2200,31 @@ function renderRecentTabs(tabs) {
   const list = document.getElementById('recent-list');
   if (!list) return;
   recentTabsSnapshot = tabs;
-  const available = tabs.filter(t => !hiddenRecentKeys.has(recentTabKey(t)));
-  refreshURLHistoryDatalist(available.map(t => t.type === 'terminal' ? formatSSHURL(t.user || 'root', t.host || t.title, t.port) : (t.url || t.title)));
-  const visible = available.slice(0, 10).map(tab => [recentTabKey(tab), tab]);
-  const visibleKeys = new Set(visible.map(([key]) => key));
-  for (const [key, card] of recentCards) {
-    if (visibleKeys.has(key)) continue;
+  const renderID = ++recentRenderID;
+  const addresses = [];
+  const visible = [];
+  for (const tab of tabs) {
+    const key = recentTabKey(tab);
+    if (hiddenRecentKeys.has(key)) continue;
+    addresses.push(tab.type === 'terminal' ? formatSSHURL(tab.user || 'root', tab.host || tab.title, tab.port) : (tab.url || tab.title));
+    if (visible.length === 10) continue;
+    let card = recentCards.get(key);
+    if (!card) {
+      card = createRecentCard(tab);
+      recentCards.set(key, card);
+    }
+    updateRecentCard(card, tab);
+    card.renderID = renderID;
+    visible.push(card);
+  }
+  refreshURLHistoryDatalist(addresses);
+  // Prune obsolete entries before placing cards so removing a neighbour
+  // never detaches a card that's already in the right relative order.
+  recentCards.forEach((card, key) => {
+    if (card.renderID === renderID) return;
     card.item.remove();
     recentCards.delete(key);
-  }
+  });
   if (!visible.length) {
     showRecentEmpty(list, 'No recent tabs');
     return;
@@ -2214,13 +2233,7 @@ function renderRecentTabs(tabs) {
   // Saves and native metadata updates can refresh Recent while a button is
   // hovered or focused. Do not detach existing cards just to update their data.
   let next = list.firstElementChild;
-  for (const [key, tab] of visible) {
-    let card = recentCards.get(key);
-    if (!card) {
-      card = createRecentCard(tab);
-      recentCards.set(key, card);
-    }
-    updateRecentCard(card, tab);
+  for (const card of visible) {
     if (card.item !== next) list.insertBefore(card.item, next);
     next = card.item.nextElementSibling;
   }
