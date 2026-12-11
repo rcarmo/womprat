@@ -266,13 +266,24 @@ static void build_browser_box(BrowserTab *t) {
   gtk_box_pack_start(GTK_BOX(t->box), GTK_WIDGET(t->view), TRUE, TRUE, 0);
   gtk_widget_show(GTK_WIDGET(t->view));
 }
+static gboolean find_shortcut(GdkEventKey *event) {
+  return event->keyval == GDK_KEY_f && (event->state & GDK_CONTROL_MASK) &&
+      !(event->state & (GDK_SHIFT_MASK | GDK_MOD1_MASK | GDK_SUPER_MASK | GDK_META_MASK));
+}
+static gboolean host_find_key(GtkWidget *widget, GdkEventKey *event, gpointer p) {
+  WompratGTK *h = p;
+  if (!find_shortcut(event) || !h->active) return FALSE;
+  BrowserTab *t = g_hash_table_lookup(h->tabs, h->active);
+  if (!t || !gtk_widget_get_mapped(t->box)) return FALSE;
+  // GTK dispatches this before the focused WebKit widget/HTML input can
+  // consume Ctrl+F. No browser is active when a remote panel owns focus.
+  find_open(t);
+  return TRUE;
+}
 static gboolean browser_key(GtkWidget *widget,GdkEventKey *event,gpointer p){
   BrowserTab *t=p;
+  if (find_shortcut(event)) { find_open(t); return TRUE; }
   if((event->state&GDK_CONTROL_MASK) && !(event->state&GDK_MOD1_MASK)){
-    if (!(event->state & (GDK_SHIFT_MASK | GDK_SUPER_MASK)) && event->keyval == GDK_KEY_f) {
-      find_open(t);
-      return TRUE;
-    }
     if(event->keyval==GDK_KEY_plus||event->keyval==GDK_KEY_equal||event->keyval==GDK_KEY_KP_Add){browser_zoom(t,1);return TRUE;}
     if(event->keyval==GDK_KEY_minus||event->keyval==GDK_KEY_underscore||event->keyval==GDK_KEY_KP_Subtract){browser_zoom(t,-1);return TRUE;}
     if(event->keyval==GDK_KEY_0||event->keyval==GDK_KEY_parenright||event->keyval==GDK_KEY_KP_0){browser_zoom(t,0);return TRUE;}
@@ -614,6 +625,7 @@ WompratGTK *womprat_gtk_new(uintptr_t handle, const char *shell,
   gtk_container_add(GTK_CONTAINER(h->window), h->layout);
   gtk_container_add(GTK_CONTAINER(h->layout),GTK_WIDGET(h->shell));
   g_signal_connect(h->shell, "decide-policy", G_CALLBACK(shell_policy), h);
+  g_signal_connect(h->window, "key-press-event", G_CALLBACK(host_find_key), h);
   g_signal_connect(h->window, "destroy", G_CALLBACK(closed), h);
   g_signal_connect(h->layout, "size-allocate", G_CALLBACK(allocated), h);
   gtk_widget_show_all(h->window);

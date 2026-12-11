@@ -83,6 +83,10 @@ if(process.env.WOMPRAT_GUI_FIXTURES==='1'){
  };
  native('key','--clearmodifiers','ctrl+l');
  await wait('String(document.activeElement?.id==="url-input")');
+ // Wait for the native focus request, not just the shell DOM focus left
+ // over from the previous address-bar shortcut.
+ await query('womprat_focusShell().then(()=>window.__findFocusReady=true);"focus"');
+ await wait('String(window.__findFocusReady && document.hasFocus())');
  native('key','--clearmodifiers','ctrl+f');
  await nativeUntil(async()=>Number(await query('String(innerHeight)',id))<fullHeight,'Ctrl+F from address bar opens the active native Find bar');
  native('type','--clearmodifiers','womprat-find-fixture');
