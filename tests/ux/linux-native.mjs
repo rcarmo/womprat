@@ -7,10 +7,11 @@ const log=readFileSync(process.argv[2],'utf8');
 const url=log.match(/^WOMPRAT_GUI_TEST_URL=(.+)$/m)?.[1];
 const token=log.match(/^WOMPRAT_TOKEN=(.+)$/m)?.[1];
 if(!url||!token)throw Error('native GUI acceptance metadata missing');
-async function query(script,tab=''){
- const response=await fetch(new URL('query',url),{method:'POST',headers:{'X-Session-Token':token,'Content-Type':'application/json'},body:JSON.stringify({script,tab}),signal:AbortSignal.timeout(10000)});
- if(!response.ok)throw Error('native query failed '+response.status);return (await response.json()).result;
+async function nativeRequest(path,payload){
+ const response=await fetch(new URL(path,url),{method:'POST',headers:{'X-Session-Token':token,'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(10000)});
+ if(!response.ok)throw Error('native query failed '+response.status);return response.json();
 }
+async function query(script,tab=''){return (await nativeRequest('query',{script,tab})).result}
 const assert=(ok,message)=>{if(!ok)throw Error(message);console.log('PASS '+message)};
 async function wait(script){for(let i=0;i<60;i++){if(await query(script)==='true')return;await Bun.sleep(100)}throw Error('native wait timed out: '+script)}
 await wait('String(location.href.startsWith("http://127.0.0.1:") && typeof window.womprat_newBrowser === "function" && typeof window.showBrowserTab === "function")');
@@ -76,10 +77,12 @@ if(process.env.WOMPRAT_GUI_FIXTURES==='1'){
  // marker below the fold exercises the native WebKit search, not just the bar.
  await query(`document.body.insertAdjacentHTML('beforeend',
    '<p style="margin-top:1200px">womprat-find-fixture</p><p style="margin-top:1200px">womprat-find-fixture</p>');"markers"`,id);
- const fullHeight=Number(await query('String(innerHeight)',id));
+ const fixtureState=()=>nativeRequest('fixture-state',{tab:id});
+ const findOpened=async()=>{const {findOpen,findFocused}=await fixtureState();return findOpen&&findFocused};
+ const findClosed=async()=>!(await fixtureState()).findOpen;
  const nativeUntil=async (condition,message)=>{
   for(let i=0;i<60;i++){if(await condition()){assert(true,message);return}await Bun.sleep(100)}
-  throw Error(message);
+  throw Error(message+'; native widget state: '+JSON.stringify(await fixtureState()));
  };
  native('key','--clearmodifiers','ctrl+l');
  await wait('String(document.activeElement?.id==="url-input")');
@@ -88,7 +91,7 @@ if(process.env.WOMPRAT_GUI_FIXTURES==='1'){
  await query('womprat_focusShell().then(()=>window.__findFocusReady=true);"focus"');
  await wait('String(window.__findFocusReady && document.hasFocus())');
  native('key','--clearmodifiers','ctrl+f');
- await nativeUntil(async()=>Number(await query('String(innerHeight)',id))<fullHeight,'Ctrl+F from address bar opens the active native Find bar');
+ await nativeUntil(findOpened,'Ctrl+F from address bar opens the active native Find bar');
  native('type','--clearmodifiers','womprat-find-fixture');
  await nativeUntil(async()=>Number(await query('String(scrollY)',id))>600,'Find scrolls to the matching page text');
  const firstMatch=Number(await query('String(scrollY)',id));
@@ -97,11 +100,11 @@ if(process.env.WOMPRAT_GUI_FIXTURES==='1'){
  native('key','--clearmodifiers','shift+Return');
  await nativeUntil(async()=>Number(await query('String(scrollY)',id))<firstMatch+200,'Shift+Enter returns to the previous match');
  native('key','--clearmodifiers','Escape');
- await nativeUntil(async()=>Number(await query('String(innerHeight)',id))===fullHeight,'Escape closes Find and restores the page viewport');
+ await nativeUntil(findClosed,'Escape closes the native Find bar');
  native('key','--clearmodifiers','ctrl+f');
- await nativeUntil(async()=>Number(await query('String(innerHeight)',id))<fullHeight,'Ctrl+F also opens Find from page focus');
+ await nativeUntil(findOpened,'Ctrl+F also opens Find from page focus');
  native('key','--clearmodifiers','Escape');
- await nativeUntil(async()=>Number(await query('String(innerHeight)',id))===fullHeight,'Find closes a second time');
+ await nativeUntil(findClosed,'Find closes a second time');
 
  const menuCount=async()=>Number(await query('String(document.querySelectorAll("#tab-list .tab").length)'));
  const mainWindows=()=>{
@@ -112,8 +115,8 @@ if(process.env.WOMPRAT_GUI_FIXTURES==='1'){
   native('windowraise',window,'windowfocus','--sync',window);
   await query('scrollTo(0,0);"scroll"',id);
   const [x,y]=JSON.parse(await query('JSON.stringify((()=>{const r=document.getElementById("next").getBoundingClientRect();return [Math.floor(r.x+r.width/2),Math.floor(r.y+r.height/2)]})())',id));
-  const chrome=Number(await query('String(innerHeight)'))-Number(await query('String(innerHeight)',id));
-  native('mousemove','--window',window,String(x),String(y+chrome),'click','3');
+  const {contentX,contentY}=await fixtureState();
+  native('mousemove','--window',window,String(x+contentX),String(y+contentY),'click','3');
   await Bun.sleep(250);
   native('key','--clearmodifiers',...(second?['Home','Down','Return']:['Home','Return']));
  }

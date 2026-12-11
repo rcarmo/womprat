@@ -183,8 +183,8 @@ func (sc *SecureConnection) performTLSHandshake(ctx context.Context) error {
 // performDTLSHandshake wraps the UDP connection with DTLS for lossy transport
 func (sc *SecureConnection) performDTLSHandshake(ctx context.Context) error {
 	// DTLS v3 uses a datagram interface and an explicit, cancellable handshake.
-	peer := sc.udpConn.RemoteAddr()
-	if peer == nil {
+	peer, ok := sc.udpConn.RemoteAddr().(*net.UDPAddr)
+	if !ok || peer == nil {
 		return fmt.Errorf("DTLS handshake: missing connected peer")
 	}
 	packetConn := &dtlsPacketConn{Connection: sc.udpConn, peer: peer, changed: make(chan struct{})}

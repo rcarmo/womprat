@@ -12,7 +12,7 @@ import (
 // interrupt the underlying socket when the handshake context is cancelled.
 type dtlsPacketConn struct {
 	*Connection
-	peer         net.Addr
+	peer         *net.UDPAddr
 	mu           sync.Mutex
 	readDeadline time.Time
 	changed      chan struct{}
@@ -56,7 +56,8 @@ func (c *dtlsPacketConn) ReadFrom(dst []byte) (int, net.Addr, error) {
 }
 
 func (c *dtlsPacketConn) WriteTo(p []byte, peer net.Addr) (int, error) {
-	if peer == nil || peer.Network() != c.peer.Network() || peer.String() != c.peer.String() {
+	target, ok := peer.(*net.UDPAddr)
+	if !ok || target == nil || target.Port != c.peer.Port || target.Zone != c.peer.Zone || !target.IP.Equal(c.peer.IP) {
 		return 0, net.ErrWriteToConnected
 	}
 	return c.Write(p)

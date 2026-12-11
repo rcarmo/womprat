@@ -44,3 +44,14 @@ func TestDTLSPacketConnReadDeadlineCanInterruptAndReset(t *testing.T) {
 		t.Fatalf("write to another peer: %v", err)
 	}
 }
+
+func BenchmarkDTLSPacketConnPeerCheck(b *testing.B) {
+	c := &dtlsPacketConn{peer: &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 3389}}
+	other := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 2), Port: 3389}
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := c.WriteTo(nil, other); !errors.Is(err, net.ErrWriteToConnected) {
+			b.Fatalf("write to another peer: %v", err)
+		}
+	}
+}

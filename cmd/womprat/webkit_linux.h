@@ -28,4 +28,11 @@ void womprat_gtk_tab(WompratGTK *host, const char *id, const char *url,
                      int operation);
 void womprat_gtk_chrome(WompratGTK *host, int px);
 void womprat_gtk_focus(WompratGTK *host);
+#ifdef WOMPRAT_GUI_TEST
+// Only the separate guittest binary exposes widget state to the fixture runner.
+typedef struct {
+  int open, entry_focused, active, content_x, content_y;
+} WompratFixtureState;
+WompratFixtureState womprat_gtk_fixture_state(WompratGTK *host, const char *id);
+#endif
 #endif

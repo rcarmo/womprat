@@ -3,6 +3,7 @@
 package main
 
 /*
+#cgo CFLAGS: -DWOMPRAT_GUI_TEST
 #include "webkit_linux.h"
 #include <stdlib.h>
 */
@@ -10,6 +11,7 @@ import "C"
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"image"
 	"image/color"
@@ -18,6 +20,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"unsafe"
 )
 
 func init() { installLinuxGUIAcceptance = installLinuxGUITest }
@@ -65,6 +68,7 @@ func installLinuxGUITest(m *linuxContentManager) {
 		w.WriteHeader(http.StatusOK)
 		m.dispatch(func() { C.womprat_gtk_quit(m.host) })
 	})))
+	mux.Handle("/fixture-state", m.app.authMiddleware(http.HandlerFunc(m.fixtureState)))
 	mux.Handle("/query", m.app.authMiddleware(http.HandlerFunc(m.queryHandler)))
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -72,4 +76,29 @@ func installLinuxGUITest(m *linuxContentManager) {
 	}
 	fmt.Printf("WOMPRAT_GUI_TEST_URL=http://%s/\n", ln.Addr())
 	go http.Serve(ln, mux)
+}
+
+func (m *linuxContentManager) fixtureState(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		Tab string `json:"tab"`
+	}
+	if r.Method != http.MethodPost || json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&request) != nil || !validTabID(request.Tab) {
+		http.Error(w, "Invalid request", http.StatusBadRequest)
+		return
+	}
+	text, err := m.awaitLinuxQuery(func(id uintptr) {
+		tab := C.CString(request.Tab)
+		defer C.free(unsafe.Pointer(tab))
+		state := C.womprat_gtk_fixture_state(m.host, tab)
+		linuxQueryResult(id, jsString(map[string]any{
+			"findOpen": state.open != 0, "findFocused": state.entry_focused != 0,
+			"active": state.active != 0, "contentX": int(state.content_x), "contentY": int(state.content_y),
+		}))
+	}, r.Context().Done(), "native fixture state timed out")
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	fmt.Fprint(w, text)
 }

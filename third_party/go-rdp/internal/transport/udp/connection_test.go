@@ -453,7 +453,7 @@ func TestGetRetransmitTimeout_RTTBased(t *testing.T) {
 }
 
 // ============================================================================
-// ACK Vector Tests  
+// ACK Vector Tests
 // Reference: MS-RDPEUDP Section 2.2.2.7 and 3.1.1.4.1
 // ============================================================================
 
@@ -560,7 +560,7 @@ func TestHandleCongestionNotification(t *testing.T) {
 	// Per spec: multiplicative decrease (halve the window)
 	expectedCwnd := initialCwnd / 2
 	if conn.congestionWindow != expectedCwnd {
-		t.Errorf("Congestion window = %d, want %d (half of %d)", 
+		t.Errorf("Congestion window = %d, want %d (half of %d)",
 			conn.congestionWindow, expectedCwnd, initialCwnd)
 	}
 
@@ -741,13 +741,13 @@ func TestS1_Connection_Keepalive(t *testing.T) {
 	// Our implementation uses 30 seconds which is appropriate
 	expectedMaxInterval := KeepaliveTimeout / 2
 	if KeepaliveInterval > expectedMaxInterval {
-		t.Errorf("KeepaliveInterval (%v) should be <= %v (per MS test spec: 65/2 seconds)", 
+		t.Errorf("KeepaliveInterval (%v) should be <= %v (per MS test spec: 65/2 seconds)",
 			KeepaliveInterval, expectedMaxInterval)
 	}
 }
 
 // ============================================================================
-// Microsoft Protocol Test Suite - S2_DataTransfer Tests  
+// Microsoft Protocol Test Suite - S2_DataTransfer Tests
 // Reference: MS-RDPEUDP_ClientTestDesignSpecification.md
 // ============================================================================
 
@@ -843,8 +843,7 @@ func TestS2_DataTransfer_CongestionControlTest(t *testing.T) {
 		Data: []byte("data"),
 	}
 
-	conn.processData(packet)
-	conn.stopTimers() // Stop delayed ACK timer
+	processFixtureData(conn, packet)
 
 	// Per MS test spec: After detecting loss, RDPUDP_FLAG_CN should be set
 	if !conn.congestionNotify {
@@ -884,7 +883,7 @@ func TestS2_DataTransfer_ClientAckDelay(t *testing.T) {
 	}
 }
 
-// TestS2_DataTransfer_RetransmitTest validates retransmission behavior  
+// TestS2_DataTransfer_RetransmitTest validates retransmission behavior
 // Per test case S2_DataTransfer_RetransmitTest_ClientRetransmit
 func TestS2_DataTransfer_RetransmitTest(t *testing.T) {
 	conn, _ := NewConnection(nil)
@@ -1141,6 +1140,16 @@ func TestConnection_ProcessAck(t *testing.T) {
 	}
 }
 
+// Production calls processData with mu held and cleans up its timers through
+// Close. These white-box fixtures don't own a socket, so stop the ACK timer
+// under the same lock before returning to the assertions.
+func processFixtureData(conn *Connection, packet *rdpeudp.Packet) {
+	conn.mu.Lock()
+	defer conn.mu.Unlock()
+	conn.processData(packet)
+	conn.stopTimers()
+}
+
 // TestConnection_ProcessData validates data processing
 func TestConnection_ProcessData(t *testing.T) {
 	conn, _ := NewConnection(nil)
@@ -1162,7 +1171,7 @@ func TestConnection_ProcessData(t *testing.T) {
 	}
 
 	// Process in-order data
-	conn.processData(packet)
+	processFixtureData(conn, packet)
 
 	// nextExpectSeq should be incremented
 	if conn.nextExpectSeq != 101 {
@@ -1203,7 +1212,7 @@ func TestConnection_ProcessData_OutOfOrder(t *testing.T) {
 		Data: []byte("future packet"),
 	}
 
-	conn.processData(packet)
+	processFixtureData(conn, packet)
 
 	// nextExpectSeq should NOT change
 	if conn.nextExpectSeq != 100 {
@@ -1240,7 +1249,7 @@ func TestConnection_ProcessData_GapDetection(t *testing.T) {
 		Data: []byte("test"),
 	}
 
-	conn.processData(packet)
+	processFixtureData(conn, packet)
 
 	// Should set congestion notify due to gap
 	if !conn.congestionNotify {
@@ -1260,7 +1269,7 @@ func TestConnection_ProcessData_NilPayload(t *testing.T) {
 	}
 
 	// Should not panic and should not change state
-	conn.processData(packet)
+	processFixtureData(conn, packet)
 
 	if conn.nextExpectSeq != 100 {
 		t.Errorf("nextExpectSeq = %d, want 100 (unchanged)", conn.nextExpectSeq)

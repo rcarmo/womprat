@@ -785,3 +785,17 @@ void womprat_gtk_tab(WompratGTK *h, const char *id, const char *url, int op) {
     break;
   }
 }
+
+#ifdef WOMPRAT_GUI_TEST
+WompratFixtureState womprat_gtk_fixture_state(WompratGTK *h, const char *id) {
+  WompratFixtureState state = {0};
+  BrowserTab *t = g_hash_table_lookup(h->tabs, id);
+  if (!t) return state;
+  GtkWidget *window = t->window ? t->window : h->window;
+  state.open = gtk_widget_get_mapped(t->find_bar);
+  state.entry_focused = gtk_window_get_focus(GTK_WINDOW(window)) == t->find_entry;
+  state.active = t->window || g_strcmp0(h->active, id) == 0;
+  gtk_widget_translate_coordinates(GTK_WIDGET(t->view), window, 0, 0, &state.content_x, &state.content_y);
+  return state;
+}
+#endif
