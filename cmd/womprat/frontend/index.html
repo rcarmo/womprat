@@ -156,6 +156,7 @@ button,a,.tab,.recent-item,.option{
 
 .home-recent{padding:2rem;max-width:1100px;margin:0 auto;width:100%;overflow:auto;max-height:100%}
 #recent-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:.65rem}
+.recent-empty{color:var(--dim);font-size:.85em}
 .recent-item{display:flex;align-items:center;min-width:0;border:1px solid var(--border);border-radius:var(--radius);font-size:.85em}
 .recent-item:hover,.recent-item:focus-within{background:var(--subtle-hover);border-color:var(--border-strong)}
 .recent-open{display:flex;align-items:center;gap:.55rem;min-width:0;flex:1;padding:.7rem .85rem;border:0;background:none;color:inherit;text-align:left;cursor:pointer}
@@ -877,6 +878,7 @@ function saveAddressHistory(input) {
 }
 let historySuggestionsEnabled = false;
 let historySuggestions = [];
+let historySuggestionsInput = '';
 let selectedHistorySuggestion = -1;
 function hideAddressSuggestions() {
   historySuggestionsEnabled = false;
@@ -886,6 +888,7 @@ function hideAddressSuggestions() {
   input?.setAttribute('aria-expanded', 'false');
   input?.removeAttribute('aria-activedescendant');
   historySuggestions = [];
+  historySuggestionsInput = '';
   selectedHistorySuggestion = -1;
   wompratReportChrome();
 }
@@ -901,7 +904,11 @@ function refreshURLHistoryDatalist(extra = []) {
     else if (isHistoryURL(tab.url)) values.push(tab.url);
   }
   values.push(...extra);
-  historySuggestions = addressHistorySuggestions(input.value, values);
+  const suggestions = addressHistorySuggestions(input.value, values);
+  if (input.value === historySuggestionsInput && suggestions.length === historySuggestions.length &&
+      suggestions.every((value, i) => value === historySuggestions[i])) return;
+  historySuggestionsInput = input.value;
+  historySuggestions = suggestions;
   selectedHistorySuggestion = -1;
   list.replaceChildren();
   historySuggestions.forEach((value, index) => {
@@ -2119,62 +2126,104 @@ async function removeRecentTab(tab, button) {
     document.getElementById('recent-status').textContent = `Could not remove recent item: ${err.message}`;
   } finally { button.disabled = false; }
 }
+const recentCards = new Map();
+function showRecentEmpty(list, message) {
+  let empty = list.firstElementChild;
+  if (empty?.className !== 'recent-empty') {
+    list.textContent = '';
+    empty = document.createElement('div');
+    empty.className = 'recent-empty';
+    list.appendChild(empty);
+  }
+  if (empty.textContent !== message) empty.textContent = message;
+}
+function createRecentCard(tab) {
+  const item = document.createElement('div');
+  item.className = 'recent-item';
+  const open = document.createElement('button');
+  open.className = 'recent-open';
+  open.type = 'button';
+  const remove = document.createElement('button');
+  remove.className = 'recent-remove';
+  remove.type = 'button';
+  remove.title = 'Remove from Recent';
+  remove.textContent = '×';
+  const iconSlot = document.createElement('span');
+  iconSlot.className = 'tab-icon-slot';
+  const title = document.createElement('span');
+  title.className = 'recent-title';
+  const detail = document.createElement('span');
+  detail.className = 'recent-detail';
+  open.append(iconSlot, title, detail);
+  item.append(open, remove);
+  const card = {tab, item, remove, iconSlot, title, detail};
+  open.addEventListener('click', () => activateRecentTab(card.tab));
+  remove.addEventListener('click', () => removeRecentTab(card.tab, remove));
+  return card;
+}
+function updateRecentCard(card, tab) {
+  card.tab = tab;
+  const name = tab.title || tab.host || tab.url;
+  const detail = tab.type === 'terminal'
+    ? `${tab.user || 'root'}@${tab.host}:${tab.port || 22}`
+    : (tab.url || '');
+  const label = `Remove ${name || 'item'} from Recent`;
+  if (card.title.textContent !== (name || 'Untitled')) card.title.textContent = name || 'Untitled';
+  if (card.detail.textContent !== detail) card.detail.textContent = detail;
+  if (card.remove.getAttribute('aria-label') !== label) card.remove.setAttribute('aria-label', label);
+  const glyph = tab.type === 'terminal' ? 'terminal' : 'globe';
+  const favicon = tab.type === 'browser' ? sanitizeFaviconURL(tab.favicon) : '';
+  if (card.iconKey === (favicon || glyph)) return;
+  card.iconKey = favicon || glyph;
+  if (!favicon) {
+    card.iconSlot.innerHTML = icon(glyph);
+    return;
+  }
+  const img = document.createElement('img');
+  img.className = 'tab-favicon';
+  img.alt = '';
+  img.referrerPolicy = 'no-referrer';
+  img.addEventListener('error', () => {
+    failedFavicons.add(favicon);
+    if (card.iconSlot.firstElementChild !== img) return;
+    card.iconKey = glyph;
+    card.iconSlot.innerHTML = icon(glyph);
+  });
+  card.iconSlot.textContent = '';
+  card.iconSlot.appendChild(img);
+  img.src = favicon;
+}
 function renderRecentTabs(tabs) {
   const list = document.getElementById('recent-list');
   if (!list) return;
   recentTabsSnapshot = tabs;
   const available = tabs.filter(t => !hiddenRecentKeys.has(recentTabKey(t)));
   refreshURLHistoryDatalist(available.map(t => t.type === 'terminal' ? formatSSHURL(t.user || 'root', t.host || t.title, t.port) : (t.url || t.title)));
-  const visible = available.slice(0, 10);
-  list.textContent = '';
+  const visible = available.slice(0, 10).map(tab => [recentTabKey(tab), tab]);
+  const visibleKeys = new Set(visible.map(([key]) => key));
+  for (const [key, card] of recentCards) {
+    if (visibleKeys.has(key)) continue;
+    card.item.remove();
+    recentCards.delete(key);
+  }
   if (!visible.length) {
-    const empty = document.createElement('div');
-    empty.style.cssText = 'color:var(--dim);font-size:.85em';
-    empty.textContent = 'No recent tabs';
-    list.appendChild(empty);
+    showRecentEmpty(list, 'No recent tabs');
     return;
   }
-  visible.forEach(t => {
-    const detail = t.type === 'terminal'
-      ? `${t.user || 'root'}@${t.host}:${t.port || 22}`
-      : (t.url || '');
-    const item = document.createElement('div');
-    item.className = 'recent-item';
-    const open = document.createElement('button');
-    open.className = 'recent-open';
-    open.type = 'button';
-    open.addEventListener('click', () => activateRecentTab(t));
-    const remove = document.createElement('button');
-    remove.className = 'recent-remove';
-    remove.type = 'button';
-    remove.title = 'Remove from Recent';
-    remove.setAttribute('aria-label', `Remove ${t.title || t.host || t.url || 'item'} from Recent`);
-    remove.textContent = '×';
-    remove.addEventListener('click', () => removeRecentTab(t, remove));
-
-    const iconSpan = document.createElement('span');
-    const favicon = t.type === 'browser' ? sanitizeFaviconURL(t.favicon) : '';
-    if (favicon) {
-      const img = document.createElement('img');
-      img.className = 'tab-favicon';
-      img.src = favicon;
-      img.alt = '';
-      img.referrerPolicy = 'no-referrer';
-      img.addEventListener('error', () => { failedFavicons.add(img.src); img.remove(); });
-      iconSpan.appendChild(img);
-    } else {
-      iconSpan.innerHTML = icon(t.type === 'terminal' ? 'terminal' : 'globe');
+  if (list.firstElementChild?.className === 'recent-empty') list.firstElementChild.remove();
+  // Saves and native metadata updates can refresh Recent while a button is
+  // hovered or focused. Do not detach existing cards just to update their data.
+  let next = list.firstElementChild;
+  for (const [key, tab] of visible) {
+    let card = recentCards.get(key);
+    if (!card) {
+      card = createRecentCard(tab);
+      recentCards.set(key, card);
     }
-    const title = document.createElement('span');
-    title.className = 'recent-title';
-    title.textContent = t.title || t.host || t.url || 'Untitled';
-    const detailSpan = document.createElement('span');
-    detailSpan.className = 'recent-detail';
-    detailSpan.textContent = detail;
-    open.append(iconSpan, title, detailSpan);
-    item.append(open, remove);
-    list.appendChild(item);
-  });
+    updateRecentCard(card, tab);
+    if (card.item !== next) list.insertBefore(card.item, next);
+    next = card.item.nextElementSibling;
+  }
 }
 
 async function loadRecentTabs() {
@@ -2188,11 +2237,7 @@ async function loadRecentTabs() {
     renderRecentTabs(dedupeRecentTabs(cfg.openTabs || []));
   } catch (err) {
     console.warn('recent tabs load failed', err);
-    list.textContent = '';
-    const item = document.createElement('div');
-    item.style.cssText = 'color:var(--dim);font-size:.85em';
-    item.textContent = 'Could not load recent tabs';
-    list.appendChild(item);
+    showRecentEmpty(list, 'Could not load recent tabs');
   }
 }
 

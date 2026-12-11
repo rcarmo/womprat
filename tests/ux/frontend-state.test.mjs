@@ -11,30 +11,93 @@ function extract(startMarker, endMarker, returns) {
 
 const tabHelpers = extract('function tabDropBeforeID(', 'function updateRemoteTabTitle(', '{ tabDropBeforeID, reorderTab }');
 
-test('Home shows at most ten recent cards in saved order', () => {
-  const renderRecentTabs = extract('function renderRecentTabs(tabs)', 'async function loadRecentTabs()', 'renderRecentTabs');
-  const items = [];
-  const list = { textContent: '', appendChild(item) { items.push(item); } };
+function recentHarness() {
+  const render = extract('const recentCards = new Map();', 'async function loadRecentTabs()', 'renderRecentTabs');
+  class Element {
+    children = [];
+    attributes = {};
+    listeners = {};
+    parent = null;
+    className = '';
+    text = '';
+    get textContent() { return this.text; }
+    set textContent(value) {
+      for (const child of [...this.children]) child.remove();
+      this.text = value;
+    }
+    get firstElementChild() { return this.children[0] || null; }
+    get nextElementSibling() { return this.parent?.children[this.parent.children.indexOf(this) + 1] || null; }
+    addEventListener(name, callback) { this.listeners[name] = callback; }
+    setAttribute(name, value) { this.attributes[name] = value; }
+    getAttribute(name) { return this.attributes[name] ?? null; }
+    insertBefore(child, next) {
+      child.remove();
+      this.children.splice(next ? this.children.indexOf(next) : this.children.length, 0, child);
+      child.parent = this;
+    }
+    appendChild(child) { this.insertBefore(child, null); }
+    append(...children) { for (const child of children) this.appendChild(child); }
+    remove() {
+      if (!this.parent) return;
+      this.parent.children.splice(this.parent.children.indexOf(this), 1);
+      this.parent = null;
+    }
+    set innerHTML(value) { this.textContent = value; }
+  }
+  const list = new Element();
+  const opened = [];
   globalThis.hiddenRecentKeys = new Set();
   globalThis.recentTabKey = tab => tab.url;
   globalThis.document = {
-    getElementById(id) { return id === 'recent-list' ? list : null; },
-    createElement(tag) { return {
-      tagName: tag, children: [], className: '', style: {},
-      addEventListener() {}, setAttribute() {}, appendChild(child) { this.children.push(child); }, append(...children) { this.children.push(...children); },
-      set innerHTML(value) { this.html = value; },
-    }; },
+    getElementById: id => id === 'recent-list' ? list : null,
+    createElement: () => new Element(),
   };
   globalThis.refreshURLHistoryDatalist = () => {};
-  globalThis.sanitizeFaviconURL = () => '';
+  globalThis.sanitizeFaviconURL = value => value || '';
   globalThis.icon = () => 'icon';
-  globalThis.activateRecentTab = () => {};
-  const tabs = Array.from({length: 12}, (_, i) => ({type:'browser', title:`Recent ${i}`, url:`https://example${i}.test/`}));
-  renderRecentTabs(tabs);
-  expect(items).toHaveLength(10);
-  expect(items[0].children[0].children[1].textContent).toBe('Recent 0');
-  expect(items[9].children[0].children[1].textContent).toBe('Recent 9');
-  expect(items[0].children[1].className).toBe('recent-remove');
+  globalThis.activateRecentTab = tab => opened.push(tab);
+  return { render, list, opened };
+}
+
+const recentTab = i => ({type:'browser', title:`Recent ${i}`, url:`https://example${i}.test/`});
+
+test('Home shows at most ten recent cards in saved order', () => {
+  const {render, list} = recentHarness();
+  render(Array.from({length: 12}, (_, i) => recentTab(i)));
+  expect(list.children).toHaveLength(10);
+  expect(list.children[0].children[0].children[1].textContent).toBe('Recent 0');
+  expect(list.children[9].children[0].children[1].textContent).toBe('Recent 9');
+  expect(list.children[0].children[1].className).toBe('recent-remove');
+});
+
+test('Recent refresh keeps existing cards and actions in place and updates their data', () => {
+  const {render, list, opened} = recentHarness();
+  const [a, b] = [recentTab(0), recentTab(1)];
+  render([a, b]);
+  const [first, second] = list.children;
+  const [open, remove] = first.children;
+  const updated = {...a, title:'Updated title', favicon:'https://example0.test/favicon.ico'};
+  render([updated, {...b}]);
+  expect(list.children[0]).toBe(first);
+  expect(list.children[1]).toBe(second);
+  expect(first.children[0]).toBe(open);
+  expect(first.children[1]).toBe(remove);
+  expect(open.children[1].textContent).toBe('Updated title');
+  expect(remove.getAttribute('aria-label')).toBe('Remove Updated title from Recent');
+  open.listeners.click();
+  expect(opened).toEqual([updated]);
+  const img = open.children[0].children[0];
+  render([b, updated]);
+  expect(list.children[0]).toBe(second);
+  expect(list.children[1]).toBe(first);
+  expect(open.children[0].children[0]).toBe(img);
+  hiddenRecentKeys.add(a.url);
+  render([b, updated]);
+  expect(list.children).toHaveLength(1);
+  expect(list.children[0]).toBe(second);
+  render([]);
+  expect(list.children).toHaveLength(1);
+  expect(list.children[0].textContent).toBe('No recent tabs');
 });
 
 test('tab drop before/after and append preserve stable ID order', () => {

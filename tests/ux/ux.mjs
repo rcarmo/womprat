@@ -133,6 +133,13 @@ const downloadStub = await startDownloadStub();
 const downloadPort = downloadStub.address().port;
 const authVnc = await startVNCAuthStub();
 const authVncPort = authVnc.address().port;
+// Exercise terminal rendering without depending on an SSH daemon at port 22.
+// Connect locally, then end before authentication so the app can ask for a password.
+const sshStub = net.createServer(socket => {
+  socket.on('error', () => {});
+  socket.end('SSH-2.0-WompratFixture\r\n');
+});
+await new Promise(resolve => sshStub.listen(0, '127.0.0.1', resolve));
 const testHome = mkdtempSync(join(runDir, "browser-audit-"));
 const { proc, url, token } = await startWomprat(testHome);
 
@@ -274,6 +281,12 @@ try {
   await page.locator('#url-input').fill('weather');
   check('history suggests previous search text', await page.locator('#address-suggestions button').filter({hasText:'weather tomorrow'}).isVisible());
   await page.locator('#url-input').press('ArrowDown');
+  check('unchanged address suggestions retain their selected option', await page.evaluate(() => {
+    const selector = '#address-suggestions button[aria-selected="true"]';
+    const option = document.querySelector(selector);
+    document.getElementById('url-input').dispatchEvent(new Event('input'));
+    return !!option && document.querySelector(selector) === option;
+  }));
   await page.locator('#url-input').press('Enter');
   await page.waitForFunction(() => window.__searchTargets?.length === 4);
   check('keyboard accepts history search once', await page.evaluate(() => new URL(window.__searchTargets[3]).searchParams.get('q')==='weather tomorrow'));
@@ -334,7 +347,7 @@ try {
 
   // 4) ssh URL routes to a terminal tab.
   await page.evaluate(() => { window.newBlankTab && window.newBlankTab(); });
-  await page.fill("#url-input", "ssh://me@127.0.0.1:22");
+  await page.fill("#url-input", `ssh://me@127.0.0.1:${sshStub.address().port}`);
   await page.press("#url-input", "Enter");
   const termPanel = await page.waitForSelector(".term-panel, .term-container", { timeout: 5000 }).then(() => true).catch(() => false);
   check("ssh terminal panel created", termPanel);
@@ -354,6 +367,24 @@ try {
   const recentBeforeRemoval = await page.locator('#recent-list .recent-item').count();
   await page.evaluate(() => { window.newBlankTab && window.newBlankTab(); });
   const removalTab = await page.locator('#tab-list .tab.active').getAttribute('data-tab-id');
+  await page.locator('#url-input').press('Escape');
+  const hoveredRecent = page.locator('#recent-list .recent-open').first();
+  await hoveredRecent.hover();
+  await hoveredRecent.focus();
+  await page.evaluate(() => {
+    const button = document.querySelector('#recent-list .recent-open');
+    const title = button.querySelector('.recent-title').textContent;
+    const tab = [...document.querySelectorAll('#tab-list .tab')].find(t => t.querySelector('.tab-title')?.textContent === title);
+    if (!tab) throw new Error('Missing open tab for the Recent fixture');
+    window.__hoveredRecentButton = button;
+    window.wompratSetTabMeta(tab.dataset.tabId, 'Updated Recent link', '');
+  });
+  await hoveredRecent.getByText('Updated Recent link', {exact:true}).waitFor();
+  check('Recent metadata refresh preserves the hovered and focused button', await page.evaluate(() => {
+    const button = window.__hoveredRecentButton;
+    delete window.__hoveredRecentButton;
+    return button.isConnected && button.matches(':hover') && document.activeElement === button;
+  }));
   const activeTabsBeforeRemove = await page.locator('#tab-list .tab').count();
   await page.locator('#recent-list .recent-remove').first().click();
   await page.locator('#recent-status').getByText('Removed from Recent. Open tabs are unchanged.').waitFor();
@@ -423,6 +454,7 @@ try {
     rfb.close();
     downloadStub.close();
     authVnc.close();
+    sshStub.close();
     rmSync(testHome, { recursive: true, force: true });
   }
 }
