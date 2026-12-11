@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pion/dtls/v2"
+	"github.com/pion/dtls/v3"
 	"github.com/rcarmo/go-rdp/internal/protocol/rdpemt"
 )
 
@@ -182,15 +182,18 @@ func (sc *SecureConnection) performTLSHandshake(ctx context.Context) error {
 
 // performDTLSHandshake wraps the UDP connection with DTLS for lossy transport
 func (sc *SecureConnection) performDTLSHandshake(ctx context.Context) error {
-	// Wrap RDPEUDP connection as a net.Conn for DTLS
-	wrapper := &udpConnWrapper{conn: sc.udpConn}
-
-	if deadline, ok := ctx.Deadline(); ok {
-		_ = wrapper.SetDeadline(deadline)
+	// DTLS v3 uses a datagram interface and an explicit, cancellable handshake.
+	peer := sc.udpConn.RemoteAddr()
+	if peer == nil {
+		return fmt.Errorf("DTLS handshake: missing connected peer")
 	}
-
-	dtlsConn, err := dtls.Client(wrapper, sc.dtlsConfig)
+	packetConn := &dtlsPacketConn{Connection: sc.udpConn, peer: peer, changed: make(chan struct{})}
+	dtlsConn, err := dtls.Client(packetConn, peer, sc.dtlsConfig)
 	if err != nil {
+		return fmt.Errorf("DTLS client: %w", err)
+	}
+	if err := dtlsConn.HandshakeContext(ctx); err != nil {
+		_ = dtlsConn.Close()
 		return fmt.Errorf("DTLS handshake: %w", err)
 	}
 

@@ -14,10 +14,10 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/coder/websocket"
 	"github.com/rcarmo/go-rdp/pkg/protocol/audio"
 	"github.com/rcarmo/go-rdp/pkg/protocol/pdu"
 	"github.com/rcarmo/go-rdp/pkg/rdp"
-	"nhooyr.io/websocket"
 )
 
 type rdpTarget struct {

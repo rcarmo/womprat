@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"nhooyr.io/websocket"
+	"github.com/coder/websocket"
 )
 
 type vncTarget struct {

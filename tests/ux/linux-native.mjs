@@ -1,7 +1,8 @@
 // Native GTK development acceptance. Requires the guittest-only authenticated
 // query endpoint; never shipped or enabled by a release build.
-import {readFileSync} from 'node:fs';
+import {existsSync, readFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
+import {join} from 'node:path';
 const log=readFileSync(process.argv[2],'utf8');
 const url=log.match(/^WOMPRAT_GUI_TEST_URL=(.+)$/m)?.[1];
 const token=log.match(/^WOMPRAT_TOKEN=(.+)$/m)?.[1];
@@ -41,7 +42,7 @@ if(process.env.WOMPRAT_GUI_FIXTURES==='1'){
  assert(await query('document.title',id)==='Native first','separate content view loads fixture through proxy');
  await wait(`String(document.querySelector('[data-tab-id="${id}"] img')?.src.startsWith('data:image/png;base64,'))`);
  assert(await query(`String(document.querySelector('[data-tab-id="${id}"] img').src.length<=2048)`)==='true','native favicon reaches shell as bounded inline pixels');
- const native=(...args)=>{const r=spawnSync('xdotool',args,{encoding:'utf8'});if(r.status!==0)throw Error('Native input: '+r.stderr);return r.stdout.trim()};
+ const native=(...args)=>{const r=spawnSync('xdotool',args,{encoding:'utf8',timeout:5000});if(r.status!==0)throw Error('Native input: '+r.stderr);return r.stdout.trim()};
  const window=native('search','--onlyvisible','--name','^Womprat$').split('\n').at(-1);
  native('windowfocus','--sync',window);
  await query('document.body.tabIndex=0;document.body.focus();"focused"',id);
@@ -104,7 +105,7 @@ if(process.env.WOMPRAT_GUI_FIXTURES==='1'){
   return r.stdout.trim().split('\n').filter(Boolean);
  };
  async function selectLinkMenu(second){
-  native('windowactivate','--sync',window);
+  native('windowraise',window,'windowfocus','--sync',window);
   await query('scrollTo(0,0);"scroll"',id);
   const [x,y]=JSON.parse(await query('JSON.stringify((()=>{const r=document.getElementById("next").getBoundingClientRect();return [Math.floor(r.x+r.width/2),Math.floor(r.y+r.height/2)]})())',id));
   const chrome=Number(await query('String(innerHeight)'))-Number(await query('String(innerHeight)',id));
@@ -124,11 +125,18 @@ if(process.env.WOMPRAT_GUI_FIXTURES==='1'){
  }
  assert(await menuCount()===beforeContext+1,'Open Link in New Window does not add a main-window tab');
  const [one,two]=mainWindows();
- native('windowactivate','--sync',one,'key','--clearmodifiers','alt+F4');
+ const closeWindow=join(process.env.WOMPRAT_RUN_DIR||'', 'close-window');
+ const closeNative=(id)=>{
+  if(existsSync(closeWindow)){
+   const result=spawnSync(closeWindow,[id],{timeout:5000});
+   if(result.status!==0)throw Error('Could not send WM_DELETE_WINDOW');
+  }else native('windowraise',id,'windowfocus','--sync',id,'key','--clearmodifiers','alt+F4');
+ };
+ closeNative(one);
  await nativeUntil(()=>mainWindows().length===1 && mainWindows()[0]===two,'Closing an auxiliary window leaves the other window open');
- native('windowactivate','--sync',two,'key','--clearmodifiers','alt+F4');
+ closeNative(two);
  await nativeUntil(()=>mainWindows().length===0,'Closing auxiliary windows leaves the main window running');
- native('windowactivate','--sync',window);
+ native('windowraise',window,'windowfocus','--sync',window);
  await query('document.getElementById("next").click();"click"',id);
  for(let i=0;i<60;i++){if(await query('document.title',id)==='Native next')break;await Bun.sleep(100)}
  assert(await query('document.title',id)==='Native next','in-page link navigation stays in content tab');

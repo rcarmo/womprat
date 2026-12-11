@@ -49,7 +49,7 @@ Keep reusable procedures in that runbook and short mandatory rules here;
 protocol detail belongs in docs/usage.md, dated results in verification reports.
 Do not create a parallel skill for repository-specific commands.
 
-Project Go toolchain: **1.27.3**, selected by scripts/paths.sh and all three go.mod files; CI uses the same version. Tailscale **1.104.1** uses its own tested gVisor revision `v0.0.0-20260915211658-a6f909f08a72`: latest gVisor `v0.0.0-20261020074958-d5b092c05305` fails standard Go package discovery (`stack` / `bridge_test` conflict). Do not replace this compatibility pin without rechecking builds. DNS uses read-only LocalAPI current-netmap and tsnet's UseNetstackForIP route verifier; direct bound netstack dialing must never fall back to host networking.
+Project Go toolchain: **1.27.5**, selected by scripts/paths.sh and all three go.mod files; CI uses the same version. Keep gVisor at the revision selected by Tailscale **1.106.4** (`v0.0.0-20261117040555-0303b2605d5e`); independently upgrading gVisor has broken package discovery in the past. DNS uses read-only LocalAPI current-netmap and tsnet's UseNetstackForIP route verifier; direct bound netstack dialing must never fall back to host networking.
 
 Certificate exceptions require a native certificate event, matching URL/leaf certificate and one-use tab-bound consent token. WebView2 ALWAYS_ALLOW caches host/certificate for the shared browser session; this is disclosed in the banner. Never add global ignore-certificate flags or bypass revoked/client-certificate errors.
 

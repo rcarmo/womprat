@@ -11,8 +11,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/coder/websocket"
 	"golang.org/x/crypto/ssh"
-	"nhooyr.io/websocket"
 )
 
 // termSession tracks an active terminal WebSocket session

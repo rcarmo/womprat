@@ -28,19 +28,19 @@ The executable can be copied between machines. Its encrypted settings and creden
 
 ### Linux
 
-On Fedora, install the sandbox helpers, then verify and run the AppImage as your normal desktop user. For v0.5.0:
+On Fedora, install the sandbox helpers, then verify and run the AppImage as your normal desktop user. For v0.5.1:
 
 ```bash
 sudo dnf install bubblewrap xdg-dbus-proxy
 sha256sum --check LINUX-SHA256SUMS.txt
-chmod +x Womprat-0.5.0-x86_64.AppImage
-./Womprat-0.5.0-x86_64.AppImage
+chmod +x Womprat-0.5.1-x86_64.AppImage
+./Womprat-0.5.1-x86_64.AppImage
 ```
 
 If FUSE is unavailable:
 
 ```bash
-APPIMAGE_EXTRACT_AND_RUN=1 ./Womprat-0.5.0-x86_64.AppImage
+APPIMAGE_EXTRACT_AND_RUN=1 ./Womprat-0.5.1-x86_64.AppImage
 ```
 
 GTK, WebKit and their helpers are bundled; graphics drivers and their C++ runtime come from the host. The WebKit sandbox stays enabled, including on Fedora Atomic layouts where `/opt` is a symlink. A host that forbids user namespaces cannot run this build.
@@ -124,7 +124,7 @@ Use **DNS lookup through Womprat** to see the selected nameserver, matching DNS 
 
 ## Build and test
 
-The Makefile is the supported build entry point. Go 1.27.3 and Bun are required; Windows resources also need `llvm-windres` and Python 3.
+The Makefile is the supported build entry point. Go 1.27.5 and Bun are required; Windows resources also need `llvm-windres` and Python 3.
 
 ```bash
 make setup           # Check Windows tools, resolve dependencies, generate resources
@@ -146,7 +146,7 @@ Further development and test references:
 * [Linux validation record][linux-report] and [release notes][release-notes]: measured results, known validation gaps and release-specific changes.
 
 [releases]: https://github.com/rcarmo/womprat/releases/latest
-[release-notes]: docs/releases/v0.5.0.md
+[release-notes]: docs/releases/v0.5.1.md
 [rerelease-notes]: docs/releases/v0.4.5.md
 [webview2]: https://developer.microsoft.com/microsoft-edge/webview2/
 [auth-keys]: https://tailscale.com/kb/1085/auth-keys

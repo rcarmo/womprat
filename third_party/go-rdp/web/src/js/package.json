@@ -16,9 +16,9 @@
     "test:e2e:debug": "npx playwright test --debug"
   },
   "devDependencies": {
-    "@playwright/test": "^1.57.0",
-    "esbuild": "^0.20.0",
-    "playwright": "^1.57.0"
+    "@playwright/test": "^1.66.0",
+    "esbuild": "^0.28.2",
+    "playwright": "^1.66.0"
   },
   "keywords": [
     "rdp",

@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"strings"
 
-	"nhooyr.io/websocket"
+	"github.com/coder/websocket"
 )
 
 // acceptLocalWebSocket upgrades a loopback WebSocket request after enforcing

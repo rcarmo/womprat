@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"golang.org/x/crypto/ssh"
-	"nhooyr.io/websocket"
 )
 
 func TestWebSocketOriginRejectsNonLocalAndMalformedOrigins(t *testing.T) {

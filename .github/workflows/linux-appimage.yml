@@ -32,7 +32,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: Initialise project run paths
@@ -42,11 +42,11 @@ jobs:
           echo "WOMPRAT_DIST=$WOMPRAT_BUILD_DIR/dist" >> "$GITHUB_ENV"
       - name: Reject incomplete Linux browser port
         run: make linux-release-check
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.5'
           cache: false
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: latest
       - name: Verify Linux release and Atomic layout gate contracts
@@ -65,7 +65,7 @@ jobs:
           fi
           make linux-appimage VERSION="$version" COMMIT="$(git rev-parse --short HEAD)"
       - name: Upload accepted Linux release assets
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-appimage-release
           path: |
@@ -75,7 +75,7 @@ jobs:
           retention-days: 1
       - name: Upload transient Linux GUI profiles
         if: ${{ always() && steps.acceptance.outcome != 'skipped' && steps.acceptance.outcome != '' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-appimage-profiles
           path: ${{ env.WOMPRAT_RUN_DIR }}/linux-release-*/profiles/
